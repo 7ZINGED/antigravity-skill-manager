@@ -1,0 +1,12 @@
+{
+  "name": "skill-manager",
+  "displayName": "Skill 分组管理",
+  "version": "1.0.0",
+  "description": "统一管理 ~/.cc-switch/skills 中的所有 Skill：按领域新建虚拟分组、跨项目自由叠加、一键开关并实时查看上下文 Token 占用，完全保留 CC Switch 的 GitHub 更新能力。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 Skill 分组管理面板",
+    "查看当前生效的 Skill 分组与 Token 占用",
+    "为当前项目叠加学术论文与科研绘图 Skill 分组"
+  ]
+}

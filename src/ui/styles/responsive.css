@@ -1,0 +1,236 @@
+@media (max-width: 719.98px) {
+  .sm-header {
+    padding: 7px 10px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .sm-brand {
+    flex: 1 1 100%;
+  }
+
+  .sm-subtitle {
+    max-width: calc(100vw - 56px);
+  }
+
+  .sm-header-tools {
+    width: 100%;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    padding-bottom: 1px;
+  }
+
+  .sm-budget {
+    min-width: 156px;
+    width: 156px;
+    flex: 0 0 156px;
+  }
+
+  .sm-tab-hint {
+    display: none;
+  }
+
+  .sm-tabs {
+    padding: 0 8px;
+  }
+
+  .sm-tab {
+    padding: 8px 8px;
+  }
+
+  .sm-sidebar {
+    display: none !important;
+  }
+
+  .sm-context-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    min-height: 36px;
+    flex: 0 0 36px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--sm-border-sub);
+    background: var(--sm-bg);
+  }
+
+  .sm-detail-head {
+    padding: 8px 10px 4px;
+  }
+
+  .sm-detail-top {
+    gap: 6px;
+  }
+
+  .sm-action-row {
+    gap: 5px;
+  }
+
+  .sm-detail-toolbar {
+    padding: 5px 10px 2px;
+  }
+
+  .sm-toolbar-row {
+    gap: 6px;
+  }
+
+  .sm-sort-select {
+    min-width: 96px;
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+
+  .sm-chip-strip,
+  .sm-chip-row {
+    flex-wrap: nowrap !important;
+    white-space: nowrap !important;
+    overflow-x: auto !important;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .sm-detail-scroll {
+    padding: 10px 10px 28px;
+  }
+
+  .sm-skill-list {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .sm-skill-row {
+    gap: 6px;
+    padding: 5px 4px;
+  }
+
+  .sm-skill-hit {
+    gap: 7px;
+  }
+
+  .sm-skill-side .sm-token-num {
+    display: none;
+  }
+
+  .sm-skill-name {
+    max-width: 58%;
+  }
+
+  .sm-skill-badges .sm-badge:nth-child(n + 2) {
+    display: none;
+  }
+
+  .sm-skill-badges .sm-badge {
+    padding: 0 4px;
+  }
+
+  .sm-card-grid,
+  .sm-overlay-list,
+  .sm-json-grid,
+  .sm-preview-two-col {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .sm-wf-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sm-mini-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sm-auto-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sm-auto-select {
+    flex: 1 1 auto;
+  }
+
+  /* All dialogs & previews become bottom full-width drawers */
+  .sm-overlay-backdrop,
+  .sm-overlay-backdrop.is-drawer,
+  .sm-overlay-backdrop.is-bottom {
+    align-items: flex-end;
+    justify-content: stretch;
+    padding: 0;
+  }
+
+  .sm-modal,
+  .sm-modal.wide,
+  .sm-modal.xwide,
+  .sm-drawer,
+  .sm-sheet {
+    width: 100%;
+    max-width: none;
+    height: auto;
+    max-height: 90vh;
+    max-height: 90dvh;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-radius: 14px 14px 0 0;
+    box-shadow: 0 -10px 32px rgba(0, 0, 0, 0.28);
+  }
+
+  .sm-body-locked {
+    min-height: 52vh;
+    min-height: 52dvh;
+  }
+
+  .sm-modal-body {
+    padding: 10px 12px;
+  }
+
+  .sm-pre,
+  .sm-pre-json {
+    max-height: 44vh;
+    max-height: 44dvh;
+  }
+
+  /* Batch dock compact */
+  .sm-batch-mount {
+    bottom: 6px;
+    padding: 0 8px;
+  }
+
+  .sm-batch-dock {
+    padding: 7px 9px;
+    border-radius: 10px;
+    gap: 5px;
+  }
+
+  .sm-batch-preview-line {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  .sm-batch-target {
+    max-width: 132px;
+  }
+
+  .sm-toast-region {
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    max-width: none;
+    align-items: stretch;
+  }
+
+  .sm-root.has-batch .sm-toast-region {
+    bottom: 122px;
+  }
+}
+
+@media (max-width: 399.98px) {
+  .sm-wf-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sm-badge {
+    padding: 0 4px;
+  }
+}
