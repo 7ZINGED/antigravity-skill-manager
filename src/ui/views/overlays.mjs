@@ -396,7 +396,7 @@ function renderModalShell(entry, ctx) {
         title: '绕过开关的直连条目',
         wide: true,
         bodyHtml: `
-          <div class="sm-inline-alert is-warn">以下路径直接出现在 <code>entries</code> 中而非受管理的分组 layer <code>inherits</code>，因此不受分组开关控制。清理它们需要在对应 skills.json 中移除直连条目（面板默认保留非托管条目）。</div>
+          <div class="sm-inline-alert is-warn">以下为不在 skill-manager 托管范围内的保留路径（直接写在 <code>entries</code> / <code>inherits</code> 中），不受分组开关控制。项目级 <code>.agents/.sm-skills</code> 托管条目已自动排除；清理其余路径需在对应 skills.json 中手动移除（面板默认保留非托管条目）。</div>
           <div data-region="bypass-list"></div>
         `,
         footHtml: `<button type="button" class="sm-btn primary sm" data-action="close-overlay" data-fid="bypass-close">关闭</button>`,
@@ -568,7 +568,7 @@ function syncCompiledPreviewModal(layer, entry) {
       ? '正在计算编译结果…'
       : entry.error
         ? entry.error
-        : `外部保留 inherits：${compiled.externalInheritsCount ?? 0} · 外部保留 entries：${compiled.externalEntriesCount ?? 0} · 以下为纯文本 JSON，不会写入磁盘`;
+        : `外部保留 inherits：${compiled.externalInheritsCount ?? 0} · 外部保留 entries：${compiled.externalEntriesCount ?? 0}${compiled.managedSkillCount !== undefined ? ` · 工作区托管副本：${compiled.managedSkillCount}` : ''} · 以下为纯文本 JSON，不会写入磁盘`;
     if (statusEl.textContent !== text) statusEl.textContent = text;
     statusEl.classList.toggle('sm-danger-text', Boolean(entry.error));
   }

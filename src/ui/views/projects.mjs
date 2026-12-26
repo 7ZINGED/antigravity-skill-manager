@@ -148,7 +148,7 @@ function topHtml(project, ctx) {
                     disabled: projectSwitchDisabled,
                     pending: gitPending,
                     label: `自动写入 ${project.name} 的 .git/info/exclude`,
-                    title: '自动将 .agents/skills.json 写入本机 .git/info/exclude（不改 .gitignore）',
+                    title: '自动将 .agents/skills.json 与 .agents/.sm-skills/ 写入本机 .git/info/exclude（不改 .gitignore）',
                     fid: `git-ex:${project.pathKey || project.path}`,
                     dataset: { projectPath: project.path },
                   })}

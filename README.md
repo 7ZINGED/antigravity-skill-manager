@@ -6,9 +6,12 @@
 
 插件对 `~/.cc-switch/skills` **严格只读**，不会移动、复制或修改源目录，完全保留 CC Switch 的 GitHub 更新能力；所有启停状态均编译为 Antigravity 原生支持的分层配置：
 
-- `~/.gemini/config/skill-layers/*.json`（全局与项目专属虚拟层）
+- `~/.gemini/config/skill-layers/*.json`（全局虚拟层）
 - `~/.gemini/config/skills.json`（全局继承清单）
 - `<project>/.agents/skills.json`（项目级叠加覆写）
+- `<project>/.agents/.sm-skills/`（项目级托管 Skill 副本）
+
+> 注：Antigravity 对工作区级 `.agents/skills.json` 施加工作区边界限制，`inherits` / `entries` 指向工作区外（包括 `~/` 与跨盘符绝对路径）会被静默忽略。因此项目启用的全局叠加分组与专属分组会由插件同步为工作区内的托管副本（`.agents/.sm-skills/`），再通过相对路径 `entries` + `include_only` 注入上下文；全局作用域仍直接继承 `~/.gemini/config/skill-layers/*.json`。
 
 ## 核心特性
 
@@ -16,7 +19,7 @@
 - **4 层瀑布汇总与 Token 预算**：按「全局开启基座 → 项目叠加全局分组 → 项目专属分组 → 外部保留与直连条目」去重计算上下文 Token 占用与预算占比。
 - **加权关键词自动归类**：对有效且未分组的 Skill 生成带置信度与理由的分类建议，支持 `dryRun` 预览与微调后批量应用。
 - **原子事务与撤销栈**：通过 `sm_apply_ops` 支持 `requestId` 幂等、CAS 并发校验、跨进程文件锁、相同内容跳过写入与 `sm_undo` 快照回滚（24 小时过期，最多保留最近 10 个快照）。
-- **无损 `.git/info/exclude` 管理**：仅在自有 `# >>> skill-manager` / `# <<< skill-manager` 注释块内管理 `.agents/skills.json` 忽略规则，不修改项目 `.gitignore`，区分「待生效 / 已忽略 / 未忽略」实况。
+- **无损 `.git/info/exclude` 管理**：仅在自有 `# >>> skill-manager` / `# <<< skill-manager` 注释块内管理 `.agents/skills.json` 与 `.agents/.sm-skills/` 忽略规则，不修改项目 `.gitignore`，区分「待生效 / 已忽略 / 未忽略」实况。
 - **安全分级清理旧版目录**：基于 `lstat` 识别符号链接，仅对重复/临时残留直接删除（链接仅 unlink），对 `local-only` 目录移入 30 天回收站并支持面板恢复。
 - **严格 JSON 恢复与零外网依赖**：配置文件损坏时自动备份为 `.corrupt-*.bak` 并进入 `readonly-recovery` 只读保护模式；界面单文件内联打包为 `dist/app.html`，无外部资源加载或网络请求，适配 MCP App 宿主严格沙箱。
 - **UI + 对话双模式调用**：既可在 Antigravity 左侧栏 / 辅助面板中通过 GUI 操作，也可通过 MCP 工具在对话中查询、预览与批量调整分组。
@@ -103,7 +106,7 @@ npm test           # 运行 Node 内置 test runner 单元测试
 ## 隐私与安全说明
 
 - **无遥测与无联网**：插件不发起任何外部网络请求，也不收集或上传任何本地配置。
-- **源目录只读**：始终不会修改或删除 `~/.cc-switch/skills/` 中的任何文件。
+- **源目录只读**：始终不会修改或删除 `~/.cc-switch/skills/` 中的任何文件；项目级副本仅单向同步到工作区 `.agents/.sm-skills/`。
 - **不触碰宿主主配置**：不读取也不修改 Antigravity 的 `config.json`。
 - **预设示例脱敏**：`src/presets.mjs` 提供 9 个常见领域分组模板、精简后的公开示例 Skill 名称与关键词自动归类规则；首次初始化仅纳入本机磁盘实际存在的 Skill，用户可随时编辑或删除任何预设分组。
 

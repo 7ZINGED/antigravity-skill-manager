@@ -280,7 +280,7 @@ export function getGitExcludeDisplayState(input = {}) {
       prefBadgeKind,
       actualLabel: '实况：待生效',
       actualBadgeKind: '',
-      hint: '当前尚未生成 .agents/skills.json，开启项目分组后将自动写入 .git/info/exclude',
+      hint: '当前尚未生成 .agents/skills.json，开启项目分组后将自动将配置与 .agents/.sm-skills/ 写入 .git/info/exclude',
       mismatch: false,
       pendingSync: true,
     };
@@ -292,7 +292,7 @@ export function getGitExcludeDisplayState(input = {}) {
       prefBadgeKind,
       actualLabel: '实况：未忽略',
       actualBadgeKind: 'warn',
-      hint: '已生成 .agents/skills.json 但磁盘 .git/info/exclude 尚未写入忽略规则，可重新切换上方开关同步',
+      hint: '已生成 .agents/skills.json 但磁盘 .git/info/exclude 尚未写入忽略规则（需同时忽略 .agents/skills.json 与 .agents/.sm-skills/），可重新切换上方开关同步',
       mismatch: true,
       pendingSync: false,
     };

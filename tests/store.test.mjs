@@ -346,10 +346,15 @@ describe('skill-manager store core', () => {
         enabled: true,
       });
       const projJson = readJson(path.join(projDir, '.agents', 'skills.json'));
-      assert.ok(projJson.inherits.some((i) => i.path === 'tools/team-skills.json'));
-      assert.ok(projJson.inherits.some((i) => i.path === '~/.gemini/config/skill-layers/team.json'));
-      assert.ok(projJson.inherits.some((i) => i.path === '~/.gemini/config/skill-layers/plotting.json'));
-      assert.deepEqual(projJson.entries, [{ path: 'local-skills' }]);
+      assert.deepEqual(projJson.inherits, [
+        { path: 'tools/team-skills.json' },
+        { path: '~/.gemini/config/skill-layers/team.json' },
+      ]);
+      assert.deepEqual(projJson.entries, [
+        { path: 'local-skills' },
+        { path: '.agents/.sm-skills', include_only: ['matplotlib'] },
+      ]);
+      assert.equal(fs.existsSync(path.join(projDir, '.agents', '.sm-skills', 'matplotlib', 'SKILL.md')), true);
       state = store.getState();
       const proj = state.projects.find((p) => p.path === projDir);
       assert.equal(proj.external.inheritsCount, 2);
@@ -566,8 +571,12 @@ describe('skill-manager store core', () => {
       fs.mkdirSync(path.join(repoDir, '.git', 'info'), { recursive: true });
       fs.writeFileSync(path.join(repoDir, '.gitignore'), 'node_modules/\n', 'utf8');
       const excludePath = path.join(repoDir, '.git', 'info', 'exclude');
-      // User-authored identical marker line + other rules must never be deleted.
-      fs.writeFileSync(excludePath, '# header\n*.log\n.agents/skills.json\n', 'utf8');
+      // User-authored identical marker lines + other rules must never be deleted.
+      fs.writeFileSync(
+        excludePath,
+        '# header\n*.log\n.agents/skills.json\n.agents/.sm-skills/\n',
+        'utf8'
+      );
 
       store.toggleProjectGroup({ projectPath: repoDir, groupType: 'global', groupId: 'academic', enabled: true });
       let markers = findLegacyMarkers(excludePath);
@@ -575,6 +584,7 @@ describe('skill-manager store core', () => {
       assert.equal(markers.endCount, 1);
       assert.match(markers.content, /# >>> skill-manager/);
       assert.match(markers.content, /\.agents\/skills\.json/);
+      assert.match(markers.content, /\.agents\/\.sm-skills\//);
       assert.equal(fs.readFileSync(path.join(repoDir, '.gitignore'), 'utf8'), 'node_modules/\n');
 
       store.setProjectGitExclude({ projectPath: repoDir, gitExclude: false });
@@ -583,23 +593,26 @@ describe('skill-manager store core', () => {
       assert.equal(markers.endCount, 0);
       assert.match(markers.content, /# header/);
       assert.match(markers.content, /\*\.log/);
-      // User's hand-written marker line survived; actual git exclusion stays true.
+      // User's hand-written marker lines survived; actual git exclusion stays true.
       assert.match(markers.content, /^\.agents\/skills\.json$/m);
+      assert.match(markers.content, /^\.agents\/\.sm-skills\/$/m);
       assert.equal(isGitExcluded(repoDir), true);
 
       // Legacy-only single-line file (no other rules) migrates cleanly.
       const repoDir2 = path.join(env.root, 'repo-legacy');
       fs.mkdirSync(path.join(repoDir2, '.git', 'info'), { recursive: true });
       const excludePath2 = path.join(repoDir2, '.git', 'info', 'exclude');
-      fs.writeFileSync(excludePath2, '.agents/skills.json\n', 'utf8');
+      fs.writeFileSync(excludePath2, '.agents/skills.json\n.agents/.sm-skills/\n', 'utf8');
       store.toggleProjectGroup({ projectPath: repoDir2, groupType: 'global', groupId: 'academic', enabled: true });
       let m2 = findLegacyMarkers(excludePath2);
       assert.equal(m2.startCount, 1);
       assert.equal((m2.content.match(/^\.agents\/skills\.json$/gm) || []).length, 1);
+      assert.equal((m2.content.match(/^\.agents\/\.sm-skills\/$/gm) || []).length, 1);
       store.setProjectGitExclude({ projectPath: repoDir2, gitExclude: false });
       m2 = findLegacyMarkers(excludePath2);
       assert.equal(m2.startCount, 0);
       assert.equal(m2.content.includes('.agents/skills.json'), false);
+      assert.equal(m2.content.includes('.agents/.sm-skills'), false);
       assert.equal(isGitExcluded(repoDir2), false);
 
       // Worktree .git file with commondir.
@@ -871,7 +884,10 @@ describe('skill-manager store core', () => {
       assert.equal(previewProj.externalInheritsCount, 1);
       assert.equal(previewProj.externalEntriesCount, 1);
       assert.ok(previewProj.plannedJson.inherits.some((i) => i.path === '~/user-shared.json'));
-      assert.deepEqual(previewProj.plannedJson.entries, [{ path: '~/local-extra' }]);
+      assert.deepEqual(previewProj.plannedJson.entries, [
+        { path: '~/local-extra' },
+        { path: '.agents/.sm-skills', include_only: ['academic-paper', 'matplotlib', 'tidy'] },
+      ]);
     } finally {
       env.cleanup();
     }
@@ -927,6 +943,125 @@ describe('skill-manager store core', () => {
       const afterTrue = store.getState();
       assert.equal(afterTrue.projects.some((p) => p.path === projDir2), false);
       void exId;
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it('materializes project skills inside the workspace, syncs updates, and cleans stale copies', async () => {
+    const env = makeTempEnv();
+    try {
+      const projDir = path.join(env.root, 'repo-managed');
+      fs.mkdirSync(path.join(projDir, '.git', 'info'), { recursive: true });
+      const refsDir = path.join(env.sourceSkillsDir, 'akquant', 'references');
+      fs.mkdirSync(refsDir, { recursive: true });
+      fs.writeFileSync(path.join(refsDir, 'guide.md'), 'v1', 'utf8');
+
+      const store = makeStore(env);
+      store.getState();
+      const res = store.createGroup({
+        scope: 'project',
+        projectPath: projDir,
+        name: 'ManagedCopies',
+        skills: ['akquant'],
+      });
+      const exId = res.projects.find((p) => p.path === projDir).exclusiveGroups[0].id;
+
+      const cfgPath = path.join(projDir, '.agents', 'skills.json');
+      const cfg = readJson(cfgPath);
+      assert.equal(cfg.inherits, undefined);
+      assert.deepEqual(cfg.entries, [{ path: '.agents/.sm-skills', include_only: ['akquant'] }]);
+
+      const managedRoot = path.join(projDir, '.agents', '.sm-skills');
+      const copyDir = path.join(managedRoot, 'akquant');
+      assert.equal(fs.existsSync(path.join(copyDir, 'SKILL.md')), true);
+      assert.equal(fs.readFileSync(path.join(copyDir, 'references', 'guide.md'), 'utf8'), 'v1');
+      assert.equal(fs.existsSync(path.join(managedRoot, '.sm-manifest.json')), true);
+
+      const excludeText = fs.readFileSync(path.join(projDir, '.git', 'info', 'exclude'), 'utf8');
+      assert.match(excludeText, /^\.agents\/skills\.json$/m);
+      assert.match(excludeText, /^\.agents\/\.sm-skills\/$/m);
+
+      let proj = store.getState().projects.find((p) => p.path === projDir);
+      assert.equal(proj.external.inheritsCount, 0);
+      assert.equal(proj.external.entriesCount, 0);
+      assert.equal(proj.hasSkillsJson, true);
+
+      // Source content change is picked up on the next project compile without toggling the group.
+      await sleep(30);
+      fs.writeFileSync(path.join(refsDir, 'guide.md'), 'v2-updated-content', 'utf8');
+      store.setProjectGitExclude({ projectPath: projDir, gitExclude: false });
+      assert.equal(
+        fs.readFileSync(path.join(copyDir, 'references', 'guide.md'), 'utf8'),
+        'v2-updated-content'
+      );
+      store.setProjectGitExclude({ projectPath: projDir, gitExclude: true });
+
+      // Disabling the group removes both the managed directory and the manifest entry.
+      store.toggleProjectGroup({
+        projectPath: projDir,
+        groupType: 'exclusive',
+        groupId: exId,
+        enabled: false,
+      });
+      assert.equal(fs.existsSync(managedRoot), false);
+      assert.equal(fs.existsSync(cfgPath), false);
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  it('refreshes project copies when a non-empty overlaid global group changes membership', () => {
+    const env = makeTempEnv();
+    try {
+      const projDir = path.join(env.root, 'repo-overlay-refresh');
+      fs.mkdirSync(projDir, { recursive: true });
+      const store = makeStore(env);
+      store.getState();
+      store.toggleProjectGroup({
+        projectPath: projDir,
+        groupType: 'global',
+        groupId: 'academic',
+        enabled: true,
+      });
+      const managedRoot = path.join(projDir, '.agents', '.sm-skills');
+      assert.equal(fs.existsSync(path.join(managedRoot, 'academic-paper', 'SKILL.md')), true);
+
+      // academic is already non-empty before and after; project copies must still refresh.
+      store.applyOps({
+        ops: [
+          {
+            op: 'member.set',
+            scope: 'global',
+            groupId: 'academic',
+            skill: 'custom-new-skill',
+            present: true,
+          },
+        ],
+      });
+      assert.equal(fs.existsSync(path.join(managedRoot, 'custom-new-skill', 'SKILL.md')), true);
+      assert.deepEqual(readJson(path.join(projDir, '.agents', 'skills.json')).entries, [
+        {
+          path: '.agents/.sm-skills',
+          include_only: ['academic-paper', 'custom-new-skill'],
+        },
+      ]);
+
+      store.applyOps({
+        ops: [
+          {
+            op: 'member.set',
+            scope: 'global',
+            groupId: 'academic',
+            skill: 'custom-new-skill',
+            present: false,
+          },
+        ],
+      });
+      assert.equal(fs.existsSync(path.join(managedRoot, 'custom-new-skill')), false);
+      assert.deepEqual(readJson(path.join(projDir, '.agents', 'skills.json')).entries, [
+        { path: '.agents/.sm-skills', include_only: ['academic-paper'] },
+      ]);
     } finally {
       env.cleanup();
     }
@@ -1139,10 +1274,12 @@ describe('applyOps, undo, ordering and idempotency', () => {
       proj = state.projects.find((p) => p.path === projDir);
       assert.deepEqual(proj.enabledGlobalGroupIds, [betaId]);
       assert.equal(fs.existsSync(alphaLayerPath), false);
-      assert.match(
-        fs.readFileSync(path.join(projDir, '.agents', 'skills.json'), 'utf8'),
-        new RegExp(`${betaId}\\.json`)
-      );
+      const mergedProjJson = readJson(path.join(projDir, '.agents', 'skills.json'));
+      assert.equal(JSON.stringify(mergedProjJson).includes(`${betaId}.json`), false);
+      assert.deepEqual(mergedProjJson.entries, [
+        { path: '.agents/.sm-skills', include_only: ['tidy'] },
+      ]);
+      assert.equal(fs.existsSync(path.join(projDir, '.agents', '.sm-skills', 'tidy', 'SKILL.md')), true);
       // Disable the project overlay before testing project-exclusive cleanup.
       run([
         { op: 'projectGroup.toggle', projectPath: projDir, kind: 'global', groupId: betaId, enabled: false },
@@ -1286,10 +1423,10 @@ describe('applyOps, undo, ordering and idempotency', () => {
       const proj = res.state.projects.find((p) => p.path === projDir);
       assert.deepEqual(proj.enabledGlobalGroupIds, ['academic', 'plotting']);
       const projJson = readJson(path.join(projDir, '.agents', 'skills.json'));
-      assert.deepEqual(
-        projJson.inherits.map((i) => path.basename(i.path)),
-        ['academic.json', 'plotting.json']
-      );
+      assert.equal(Array.isArray(projJson.inherits), false);
+      assert.deepEqual(projJson.entries, [
+        { path: '.agents/.sm-skills', include_only: ['academic-paper', 'matplotlib'] },
+      ]);
 
       const store2 = makeStore(env);
       const reloaded = store2.getState();

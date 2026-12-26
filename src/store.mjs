@@ -6,8 +6,16 @@ import { fileURLToPath } from 'node:url';
 import { buildInitialSeedState, suggestCategoryForSkill } from './presets.mjs';
 
 const EXCLUDE_MARKER = '.agents/skills.json';
+const EXCLUDE_MANAGED_DIR_MARKER = '.agents/.sm-skills/';
 const EXCLUDE_BLOCK_START = '# >>> skill-manager';
 const EXCLUDE_BLOCK_END = '# <<< skill-manager';
+
+// Antigravity rejects workspace-level skills.json entries/inherits that resolve
+// outside the workspace root. Project skills are therefore materialized into a
+// workspace-local managed directory and referenced through a relative entry.
+const PROJECT_MANAGED_DIR_NAME = '.sm-skills';
+const PROJECT_MANAGED_ENTRY_PATH = '.agents/.sm-skills';
+const PROJECT_MANAGED_MANIFEST = '.sm-manifest.json';
 
 const COLOR_PALETTE = [
   '#2563EB',
@@ -538,29 +546,24 @@ export function resolveGitExcludeFile(projectPath) {
   return null;
 }
 
+function isExcludeMarkerLine(rawLine, marker) {
+  const t = String(rawLine || '').trim();
+  const bare = marker.replace(/\/+$/, '');
+  return t === marker || t === bare || t === `/${bare}` || t === `/${marker}`;
+}
+
 export function isGitExcluded(projectPath) {
   const excludeFile = resolveGitExcludeFile(projectPath);
   if (!excludeFile) return false;
   try {
     const lines = fs.readFileSync(excludeFile, 'utf8').split(/\r?\n/);
-    let inBlock = false;
+    let hasSkillsJson = false;
+    let hasManagedDir = false;
     for (const line of lines) {
-      const t = line.trim();
-      if (t === EXCLUDE_BLOCK_START) {
-        inBlock = true;
-        continue;
-      }
-      if (inBlock) {
-        if (t === EXCLUDE_BLOCK_END) {
-          inBlock = false;
-          continue;
-        }
-        if (t === EXCLUDE_MARKER || t === `/${EXCLUDE_MARKER}`) return true;
-        continue;
-      }
-      if (t === EXCLUDE_MARKER || t === `/${EXCLUDE_MARKER}`) return true;
+      if (isExcludeMarkerLine(line, EXCLUDE_MARKER)) hasSkillsJson = true;
+      if (isExcludeMarkerLine(line, EXCLUDE_MANAGED_DIR_MARKER)) hasManagedDir = true;
     }
-    return false;
+    return hasSkillsJson && hasManagedDir;
   } catch {
     return false;
   }
@@ -630,10 +633,8 @@ export function syncGitExclude(projectPath, shouldExclude) {
       }
     }
   }
-  const isBareMarker = (line) => {
-    const t = line.trim();
-    return t === EXCLUDE_MARKER || t === `/${EXCLUDE_MARKER}`;
-  };
+  const isBareMarker = (line) =>
+    isExcludeMarkerLine(line, EXCLUDE_MARKER) || isExcludeMarkerLine(line, EXCLUDE_MANAGED_DIR_MARKER);
   const hasSignificantUserLine = lines.some(
     (line, idx) => !blockIdx.has(idx) && line.trim() && !isBareMarker(line)
   );
@@ -650,7 +651,9 @@ export function syncGitExclude(projectPath, shouldExclude) {
     keptLines.push(line);
   }
   const nextLines = keptLines.slice();
-  if (want) nextLines.push(EXCLUDE_BLOCK_START, EXCLUDE_MARKER, EXCLUDE_BLOCK_END);
+  if (want) {
+    nextLines.push(EXCLUDE_BLOCK_START, EXCLUDE_MARKER, EXCLUDE_MANAGED_DIR_MARKER, EXCLUDE_BLOCK_END);
+  }
   const nextContent = nextLines.length ? nextLines.join(eol) + eol : '';
   const changed = nextContent !== existing || (want && !fileExists);
   if (changed) {
@@ -1339,42 +1342,287 @@ export function createSkillManagerStore(options = {}) {
     return inherits;
   }
 
-  function computeProjectManagedInherits(state, normProjectPath, cfg, nameSet) {
-    const inherits = [];
-    const seen = new Set();
+  function computeProjectManagedNames(state, cfg, nameSet) {
+    const names = new Set();
     const globalMap = new Map(state.globalGroups.map((g) => [g.id, g]));
     for (const gid of dedupePreserveOrder(cfg?.enabledGlobalGroupIds)) {
       const grp = globalMap.get(gid);
       if (!grp) continue;
-      const present = uniqueSorted((grp.skills || []).filter((s) => nameSet.has(s)));
-      if (present.length === 0) continue;
-      const configPath = globalLayerConfigPath(gid);
-      if (!seen.has(configPath)) {
-        seen.add(configPath);
-        inherits.push({ path: configPath });
+      for (const s of grp.skills || []) {
+        if (nameSet.has(s)) names.add(s);
       }
     }
     for (const grp of cfg?.exclusiveGroups || []) {
       if (grp.enabled === false) continue;
-      const present = uniqueSorted((grp.skills || []).filter((s) => nameSet.has(s)));
-      if (present.length === 0) continue;
-      const configPath = projectLayerConfigPath(normProjectPath, grp.id);
-      if (!seen.has(configPath)) {
-        seen.add(configPath);
-        inherits.push({ path: configPath });
+      for (const s of grp.skills || []) {
+        if (nameSet.has(s)) names.add(s);
       }
     }
-    return inherits;
+    return uniqueSorted(Array.from(names));
   }
 
-  function mergePreservedSkillsJson(existingJson, managedInherits, manifest) {
+  function computeProjectManagedPlan(state, cfg, nameSet) {
+    const names = computeProjectManagedNames(state, cfg, nameSet);
+    return {
+      names,
+      entries: names.length > 0 ? [{ path: PROJECT_MANAGED_ENTRY_PATH, include_only: names }] : [],
+    };
+  }
+
+  function projectManagedEntryMatchers(normProjectPath) {
+    const abs = normalizeSlashes(path.join(normProjectPath, '.agents', PROJECT_MANAGED_DIR_NAME));
+    return [PROJECT_MANAGED_ENTRY_PATH, abs];
+  }
+
+  function normalizeEntryPathForCompare(rawPath) {
+    let s = normalizeSlashes(String(rawPath || '').trim());
+    if (!s) return '';
+    while (s.startsWith('./')) s = s.slice(2);
+    s = s.replace(/\/+$/, '');
+    return isWindowsLike(s) ? s.toLowerCase() : s;
+  }
+
+  function isManagedProjectEntry(entryPath, matchers) {
+    if (!entryPath || typeof entryPath !== 'string') return false;
+    const norm = normalizeEntryPathForCompare(entryPath);
+    if (!norm) return false;
+    return (matchers || []).some((m) => normalizeEntryPathForCompare(m) === norm);
+  }
+
+  function removePathSafely(target) {
+    let lst = null;
+    try {
+      lst = fs.lstatSync(target);
+    } catch (err) {
+      if (err?.code === 'ENOENT') return;
+      throw err;
+    }
+    if (lst.isSymbolicLink()) {
+      try {
+        fs.unlinkSync(target);
+      } catch (err) {
+        if (err?.code === 'EPERM' || err?.code === 'EISDIR') fs.rmdirSync(target);
+        else throw err;
+      }
+      return;
+    }
+    if (lst.isDirectory()) {
+      fs.rmSync(target, { recursive: true, force: true });
+      return;
+    }
+    fs.unlinkSync(target);
+  }
+
+  function skillTreeSignature(rootDir) {
+    const parts = [];
+    const seenDirs = new Set();
+    const walk = (absDir, relBase) => {
+      let real = absDir;
+      try {
+        real = fs.realpathSync(absDir);
+      } catch {
+        real = absDir;
+      }
+      if (seenDirs.has(real)) {
+        parts.push(`${relBase}|LOOP`);
+        return;
+      }
+      seenDirs.add(real);
+      let items = [];
+      try {
+        items = fs.readdirSync(absDir, { withFileTypes: true });
+      } catch (err) {
+        parts.push(`${relBase}|ERR|${err?.code || 'ERR'}`);
+        seenDirs.delete(real);
+        return;
+      }
+      items.sort((a, b) => a.name.localeCompare(b.name));
+      for (const item of items) {
+        const childAbs = path.join(absDir, item.name);
+        const childRel = relBase ? `${relBase}/${item.name}` : item.name;
+        let lst = null;
+        try {
+          lst = fs.lstatSync(childAbs);
+        } catch {
+          parts.push(`${childRel}|ERR`);
+          continue;
+        }
+        if (lst.isSymbolicLink()) {
+          let linkTarget = '';
+          try {
+            linkTarget = fs.readlinkSync(childAbs);
+          } catch {
+            linkTarget = '';
+          }
+          parts.push(`${childRel}|L|${linkTarget}`);
+        } else if (lst.isDirectory()) {
+          parts.push(`${childRel}|D`);
+          walk(childAbs, childRel);
+        } else if (lst.isFile()) {
+          parts.push(`${childRel}|F|${lst.size}|${Math.floor(lst.mtimeMs)}`);
+        } else {
+          parts.push(`${childRel}|O`);
+        }
+      }
+      seenDirs.delete(real);
+    };
+    walk(rootDir, '');
+    return crypto.createHash('sha1').update(parts.join('\n')).digest('hex');
+  }
+
+  function syncProjectManagedSkills(normProjectPath, names) {
+    const managedDir = path.join(normProjectPath, '.agents', PROJECT_MANAGED_DIR_NAME);
+    const desired = uniqueSorted(names);
+    if (desired.length === 0) {
+      if (fs.existsSync(managedDir)) {
+        let lst = null;
+        try {
+          lst = fs.lstatSync(managedDir);
+        } catch (err) {
+          if (err?.code !== 'ENOENT') {
+            throw new StoreError('WRITE_FAILED', `检查托管 Skill 目录失败: ${err?.message || err}`, {
+              retryable: true,
+            });
+          }
+          lst = null;
+        }
+        if (lst?.isSymbolicLink()) {
+          throw new StoreError('WRITE_FAILED', '拒绝通过符号链接写入或清理托管 Skill 目录', {
+            retryable: false,
+          });
+        }
+        if (lst) removePathSafely(managedDir);
+      }
+      return;
+    }
+
+    try {
+      const lst = fs.lstatSync(managedDir);
+      if (lst.isSymbolicLink()) {
+        throw new StoreError('WRITE_FAILED', '拒绝通过符号链接写入托管 Skill 目录', { retryable: false });
+      }
+      if (!lst.isDirectory()) {
+        throw new StoreError('WRITE_FAILED', `托管 Skill 路径不是目录: ${managedDir}`, { retryable: false });
+      }
+    } catch (err) {
+      if (err instanceof StoreError) throw err;
+      if (err?.code !== 'ENOENT') {
+        throw new StoreError('WRITE_FAILED', `检查托管 Skill 目录失败: ${err?.message || err}`, {
+          retryable: true,
+        });
+      }
+    }
+    fs.mkdirSync(managedDir, { recursive: true });
+
+    const manifestPath = path.join(managedDir, PROJECT_MANAGED_MANIFEST);
+    const prevManifest = readJsonSafe(manifestPath, null);
+    const prevSkills = isPlainObject(prevManifest?.skills) ? prevManifest.skills : {};
+    const nextSkills = {};
+    const desiredSet = new Set(desired);
+
+    for (const name of desired) {
+      if (
+        typeof name !== 'string' ||
+        !name ||
+        name.startsWith('.') ||
+        name.includes('/') ||
+        name.includes('\\') ||
+        name.includes(':') ||
+        name.includes('\0')
+      ) {
+        throw new StoreError('VALIDATION', `非法 Skill 目录名: ${String(name)}`);
+      }
+      const srcDir = path.join(sourceSkillsDir, name);
+      let srcStat = null;
+      try {
+        srcStat = fs.statSync(srcDir);
+      } catch (err) {
+        throw new StoreError('WRITE_FAILED', `源 Skill 目录不可访问: ${srcDir}: ${err?.message || err}`, {
+          retryable: true,
+        });
+      }
+      if (!srcStat.isDirectory()) {
+        throw new StoreError('WRITE_FAILED', `源 Skill 路径不是目录: ${srcDir}`, { retryable: false });
+      }
+      let realSrc = srcDir;
+      try {
+        realSrc = fs.realpathSync(srcDir);
+      } catch {
+        realSrc = srcDir;
+      }
+      const signature = skillTreeSignature(realSrc);
+      const destDir = path.join(managedDir, name);
+      let destOk = false;
+      try {
+        const dst = fs.lstatSync(destDir);
+        destOk = dst.isDirectory() && !dst.isSymbolicLink();
+      } catch {
+        destOk = false;
+      }
+      if (destOk && prevSkills[name]?.signature === signature) {
+        nextSkills[name] = {
+          signature,
+          syncedAt: prevSkills[name]?.syncedAt || new Date().toISOString(),
+        };
+        continue;
+      }
+      const tmpDir = path.join(
+        managedDir,
+        `.sm-tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`
+      );
+      try {
+        removePathSafely(tmpDir);
+        fs.cpSync(realSrc, tmpDir, { recursive: true, preserveTimestamps: true });
+        removePathSafely(destDir);
+        fs.renameSync(tmpDir, destDir);
+      } catch (err) {
+        try {
+          removePathSafely(tmpDir);
+        } catch {
+          // ignore cleanup failure
+        }
+        if (err instanceof StoreError) throw err;
+        throw new StoreError('WRITE_FAILED', `同步托管 Skill 失败 (${name}): ${err?.message || err}`, {
+          retryable: true,
+        });
+      }
+      nextSkills[name] = { signature, syncedAt: new Date().toISOString() };
+    }
+
+    for (const entryName of fs.readdirSync(managedDir)) {
+      if (entryName === PROJECT_MANAGED_MANIFEST) continue;
+      if (!desiredSet.has(entryName)) {
+        try {
+          removePathSafely(path.join(managedDir, entryName));
+        } catch {
+          // ignore stale cleanup failure
+        }
+      }
+    }
+    writeJsonAtomic(manifestPath, {
+      version: 1,
+      sourceSkillsDir: normalizeSlashes(sourceSkillsDir),
+      skills: nextSkills,
+    });
+  }
+
+  function mergePreservedSkillsJson(existingJson, managedInherits, manifest, options = {}) {
     const existing = isPlainObject(existingJson) ? existingJson : {};
     const existingInherits = Array.isArray(existing.inherits) ? existing.inherits : [];
     const preservedInherits = existingInherits.filter(
       (item) => item && typeof item === 'object' && !isManagedLayerPath(item.path, manifest)
     );
+    const managedEntries = Array.isArray(options.managedEntries) ? options.managedEntries : [];
+    const managedEntryMatchers = Array.isArray(options.managedEntryMatchers) ? options.managedEntryMatchers : [];
     const existingEntries = Array.isArray(existing.entries) ? existing.entries : [];
-    const preservedEntries = existingEntries.slice();
+    const preservedEntries = existingEntries.filter(
+      (item) =>
+        !(
+          item &&
+          typeof item === 'object' &&
+          isManagedProjectEntry(item.path, managedEntryMatchers)
+        )
+    );
     const managed = [];
     const seenManaged = new Set();
     for (const item of managedInherits || []) {
@@ -1384,21 +1632,28 @@ export function createSkillManagerStore(options = {}) {
       seenManaged.add(key);
       managed.push(item);
     }
+    const combinedManagedEntries = [];
+    for (const item of managedEntries) {
+      if (!item || typeof item !== 'object' || typeof item.path !== 'string') continue;
+      combinedManagedEntries.push(item);
+    }
     const next = {};
     for (const [k, v] of Object.entries(existing)) {
       if (k === 'inherits' || k === 'entries') continue;
       next[k] = v;
     }
     const combined = [...preservedInherits, ...managed];
+    const combinedEntries = [...preservedEntries, ...combinedManagedEntries];
     if (combined.length > 0) next.inherits = combined;
-    if (preservedEntries.length > 0) next.entries = preservedEntries;
+    if (combinedEntries.length > 0) next.entries = combinedEntries;
     return {
       json: next,
-      hasContent: combined.length > 0 || preservedEntries.length > 0,
+      hasContent: combined.length > 0 || combinedEntries.length > 0,
       hasPreserved: preservedInherits.length > 0 || preservedEntries.length > 0,
       preservedInherits,
       preservedEntries,
       managedInherits: managed,
+      managedEntries: combinedManagedEntries,
     };
   }
 
@@ -1481,7 +1736,12 @@ export function createSkillManagerStore(options = {}) {
     const cfg = state.projects[key];
     if (!cfg) return;
     const normPath = normalizeFsPath(key);
-    const manifest = Array.isArray(state.managedLayerPaths) ? state.managedLayerPaths : [];
+    const manifest = Array.from(
+      new Set([
+        ...(Array.isArray(state.managedLayerPaths) ? state.managedLayerPaths : []),
+        ...collectExpectedLayerPaths(state),
+      ])
+    );
     const prevManifestKeys = new Set(manifest.map(canonicalConfigKey).filter(Boolean));
     const projDir = projectLayersDir(normPath);
     const expected = new Map();
@@ -1532,10 +1792,11 @@ export function createSkillManagerStore(options = {}) {
 
     const agentsDir = path.join(normPath, '.agents');
     const skillsJsonPath = path.join(agentsDir, 'skills.json');
-    for (const candidate of [agentsDir, skillsJsonPath]) {
+    const managedDir = path.join(agentsDir, PROJECT_MANAGED_DIR_NAME);
+    for (const candidate of [agentsDir, skillsJsonPath, managedDir]) {
       try {
         if (fs.lstatSync(candidate).isSymbolicLink()) {
-          throw new StoreError('WRITE_FAILED', '拒绝通过符号链接写入或删除 .agents/skills.json', {
+          throw new StoreError('WRITE_FAILED', '拒绝通过符号链接写入或删除 .agents/skills.json 或托管目录', {
             retryable: false,
           });
         }
@@ -1548,8 +1809,12 @@ export function createSkillManagerStore(options = {}) {
         }
       }
     }
-    const managedInherits = computeProjectManagedInherits(state, normPath, cfg, nameSet);
-    const merged = mergePreservedSkillsJson(existingData, managedInherits, manifest);
+    const managedPlan = computeProjectManagedPlan(state, cfg, nameSet);
+    syncProjectManagedSkills(normPath, managedPlan.names);
+    const merged = mergePreservedSkillsJson(existingData, [], manifest, {
+      managedEntries: managedPlan.entries,
+      managedEntryMatchers: projectManagedEntryMatchers(normPath),
+    });
     if (merged.hasContent) {
       writeJsonAtomic(skillsJsonPath, merged.json);
       syncGitExclude(normPath, cfg.gitExclude !== false);
@@ -1607,7 +1872,12 @@ export function createSkillManagerStore(options = {}) {
   function inspectExternalSkillsJson(targetPath, manifest, scope) {
     const parsed = readJsonSafe(targetPath, null);
     const inherits = Array.isArray(parsed?.inherits) ? parsed.inherits : [];
-    const entries = Array.isArray(parsed?.entries) ? parsed.entries : [];
+    const rawEntries = Array.isArray(parsed?.entries) ? parsed.entries : [];
+    const managedMatchers =
+      scope === 'project' ? projectManagedEntryMatchers(path.dirname(path.dirname(targetPath))) : [];
+    const entries = rawEntries.filter(
+      (item) => !(item && typeof item === 'object' && isManagedProjectEntry(item.path, managedMatchers))
+    );
     const externalInherits = inherits.filter(
       (item) => item && typeof item === 'object' && !isManagedLayerPath(item.path, manifest)
     );
@@ -2307,13 +2577,9 @@ export function createSkillManagerStore(options = {}) {
         if (scope === 'global') {
           if (presentChanged) {
             ctx.compileGlobal = true;
-            const beforeHas = beforePresent.size > 0;
-            const afterHas = afterPresent.size > 0;
-            if (beforeHas !== afterHas) {
-              for (const [key, cfg] of Object.entries(state.projects || {})) {
-                if (dedupePreserveOrder(cfg.enabledGlobalGroupIds).includes(group.id)) {
-                  ctx.markProjectCompile(key);
-                }
+            for (const [key, cfg] of Object.entries(state.projects || {})) {
+              if (dedupePreserveOrder(cfg.enabledGlobalGroupIds).includes(group.id)) {
+                ctx.markProjectCompile(key);
               }
             }
           }
@@ -2367,13 +2633,9 @@ export function createSkillManagerStore(options = {}) {
         if (scope === 'global') {
           if (presentChanged) {
             ctx.compileGlobal = true;
-            const beforeHas = beforePresent.size > 0;
-            const afterHas = afterPresent.size > 0;
-            if (beforeHas !== afterHas) {
-              for (const [key, cfg] of Object.entries(state.projects || {})) {
-                if (dedupePreserveOrder(cfg.enabledGlobalGroupIds).includes(group.id)) {
-                  ctx.markProjectCompile(key);
-                }
+            for (const [key, cfg] of Object.entries(state.projects || {})) {
+              if (dedupePreserveOrder(cfg.enabledGlobalGroupIds).includes(group.id)) {
+                ctx.markProjectCompile(key);
               }
             }
           }
@@ -2787,10 +3049,7 @@ export function createSkillManagerStore(options = {}) {
           if (ids.includes(src.id)) referencingSourceKeys.push(key);
           if (ids.includes(tgt.id)) overlayTargetKeys.push(key);
         }
-        const affectedKeys = new Set(referencingSourceKeys);
-        if (targetNonEmptyBefore !== targetNonEmptyAfter) {
-          for (const key of overlayTargetKeys) affectedKeys.add(key);
-        }
+        const affectedKeys = new Set([...referencingSourceKeys, ...overlayTargetKeys]);
         const beforeProjSets = new Map();
         for (const key of affectedKeys) {
           beforeProjSets.set(key, projectMergedSkillSetOf(state, state.projects[key], nameSet));
@@ -3304,14 +3563,10 @@ export function createSkillManagerStore(options = {}) {
         skippedOut = Math.max(0, plan.totalUngrouped - classified);
         if (classified === 0) return;
         ctx.compileGlobal = true;
-        for (const [gid, beforeSet] of groupBeforePresent.entries()) {
-          const grp = plan.groupMap.get(gid);
-          const afterSet = presentSetOf(grp.skills, sourceCtx.nameSet);
-          if ((beforeSet.size > 0) !== (afterSet.size > 0)) {
-            for (const [key, cfg] of Object.entries(state.projects || {})) {
-              if (dedupePreserveOrder(cfg.enabledGlobalGroupIds).includes(gid)) {
-                ctx.markProjectCompile(key);
-              }
+        for (const gid of groupBeforePresent.keys()) {
+          for (const [key, cfg] of Object.entries(state.projects || {})) {
+            if (dedupePreserveOrder(cfg.enabledGlobalGroupIds).includes(gid)) {
+              ctx.markProjectCompile(key);
             }
           }
         }
@@ -3365,8 +3620,19 @@ export function createSkillManagerStore(options = {}) {
     const cfg = key ? state.projects[key] : null;
     const targetPath = path.join(normPath, '.agents', 'skills.json');
     const existing = readExistingObjectStrictPreview(targetPath);
-    const managedInherits = cfg ? computeProjectManagedInherits(state, normPath, cfg, sourceCtx.nameSet) : [];
-    const merged = mergePreservedSkillsJson(existing.data, managedInherits, state.managedLayerPaths);
+    const managedPlan = cfg
+      ? computeProjectManagedPlan(state, cfg, sourceCtx.nameSet)
+      : { names: [], entries: [] };
+    const manifest = Array.from(
+      new Set([
+        ...(Array.isArray(state.managedLayerPaths) ? state.managedLayerPaths : []),
+        ...collectExpectedLayerPaths(state),
+      ])
+    );
+    const merged = mergePreservedSkillsJson(existing.data, [], manifest, {
+      managedEntries: managedPlan.entries,
+      managedEntryMatchers: projectManagedEntryMatchers(normPath),
+    });
     return {
       ok: true,
       targetPath,
@@ -3374,6 +3640,7 @@ export function createSkillManagerStore(options = {}) {
       plannedJson: merged.json,
       externalInheritsCount: merged.preservedInherits.length,
       externalEntriesCount: merged.preservedEntries.length,
+      managedSkillCount: managedPlan.names.length,
     };
   }
 
