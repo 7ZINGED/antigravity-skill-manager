@@ -1,58 +1,13 @@
-import {
-  esc,
-  fmtNum,
-  setHtmlPreservingFocus,
-  mountPersistentSearch,
-  formatDate,
-} from '../dom.mjs';
-import {
-  buildGroupSkillItems,
-  getMissingSkillNames,
-  globalToggleControlKey,
-  findProjectByPath,
-  tokenizeQuery,
-  matchesQuery,
-} from '../state.mjs';
-import { icon } from '../icons.mjs';
-import {
-  badgeHtml,
-  chipHtml,
-  dotHtml,
-  searchSlotHtml,
-  sortSelectHtml,
-  controlSwitchHtml,
-} from './common.mjs';
+import { esc, fmtNum, setHtmlPreservingFocus, mountPersistentSearch } from '../dom.mjs';
+import { buildGroupSkillItems, getMissingSkillNames, findProjectByPath } from '../state.mjs';
+import { badgeHtml, chipHtml, searchSlotHtml, sortSelectHtml } from './common.mjs';
+import { panelShell } from './panel-shell.mjs';
+import { cleanupShell, updateCleanupPanel } from './panels-cleanup.mjs';
+import { contextMenuShell, contextPickerShell, updateContextPicker } from './panels-context.mjs';
 import { updateSkillList } from './skill-list.mjs';
 
-const PANEL_TYPES = new Set([
-  'exclusive-members',
-  'auto-classify',
-  'cleanup-legacy',
-  'context-picker',
-  'context-menu',
-]);
-
 export function isPanelType(type) {
-  return PANEL_TYPES.has(type);
-}
-
-function panelShell(entry, { title, subtitle = '', bodyHtml = '', footHtml = '', bottom = false, lockedBody = false }) {
-  const id = `sm-panel-title-${String(entry.instanceId).replace(/[^a-zA-Z0-9_-]/g, '')}`;
-  return `
-    <div class="sm-overlay-backdrop${bottom ? ' is-bottom' : ' is-drawer'}" data-action="backdrop-close">
-      <div class="${bottom ? 'sm-sheet' : 'sm-drawer'}" role="dialog" aria-modal="true" aria-labelledby="${id}" tabindex="-1">
-        <div class="sm-modal-head">
-          <div class="sm-modal-head-text">
-            <h3 id="${id}">${esc(title)}</h3>
-            ${subtitle ? `<div class="sm-modal-sub" data-panel-subtitle>${esc(subtitle)}</div>` : ''}
-          </div>
-          <button type="button" class="sm-icon-btn" data-action="close-overlay" data-fid="close-overlay-head" aria-label="关闭" title="关闭（Esc）">${icon('close', 16)}</button>
-        </div>
-        <div class="sm-modal-body${lockedBody ? ' sm-body-locked' : ''}">${bodyHtml}</div>
-        ${footHtml ? `<div class="sm-modal-foot">${footHtml}</div>` : ''}
-      </div>
-    </div>
-  `;
+  return Object.prototype.hasOwnProperty.call(PANEL_HANDLERS, type);
 }
 
 function getExclusiveContext(entry, ctx) {
@@ -155,7 +110,7 @@ function updateExclusivePanel(layer, entry, ctx) {
   if (countEl) countEl.textContent = `已加入 ${group.skillCount ?? presentMembers} 个 · 失效 ${missing.length}`;
 }
 
-function autoSummaryHtml(entry, ctx) {
+function autoSummaryHtml(entry) {
   const s = entry.summary || {};
   return `<div class="sm-mini-stats">
     <div class="sm-mini-stat"><span>未分组总数</span><strong>${fmtNum(s.totalUngrouped ?? 0)}</strong></div>
@@ -206,7 +161,7 @@ function autoContentHtml(entry, ctx) {
     : '';
 
   return `
-    ${autoSummaryHtml(entry, ctx)}
+    ${autoSummaryHtml(entry)}
     <div class="sm-subsection-label">命中建议（可逐项修改目标分组）</div>
     <div class="sm-auto-list">${suggestionRows}</div>
     <div class="sm-subsection-label sm-skipped-title">单独列出：格式异常跳过（${skipped.length}）</div>
@@ -214,12 +169,8 @@ function autoContentHtml(entry, ctx) {
   `;
 }
 
-function assignedAutoCount(entry) {
-  return Object.values(entry.assignments || {}).filter((gid) => Boolean(gid)).length;
-}
-
 function syncAutoFooter(layer, entry) {
-  const count = assignedAutoCount(entry);
+  const count = Object.values(entry.assignments || {}).filter((gid) => Boolean(gid)).length;
   const labelEl = layer.querySelector('[data-auto-apply-label]');
   if (labelEl) labelEl.textContent = `应用归类 (${count})`;
   const applyBtn = layer.querySelector('[data-fid="auto-apply"]');
@@ -230,7 +181,7 @@ function syncAutoFooter(layer, entry) {
   if (countText) countText.textContent = entry.busy ? '正在提交归类…' : `已选目标 ${count} 项`;
 }
 
-function autoClassifyShell(entry, ctx) {
+function autoClassifyShell(entry) {
   return panelShell(entry, {
     title: '自动归类预览（dryRun）',
     subtitle: '仅未分组 Skill 参与建议；确认后一次性提交 assignments',
@@ -248,9 +199,10 @@ function autoClassifyShell(entry, ctx) {
 }
 
 function updateAutoPanel(layer, entry, ctx) {
+  const cache = (layer._smViewCache ||= {});
   const rev = entry._autoContentRev || 0;
-  if (layer._autoRev !== rev) {
-    layer._autoRev = rev;
+  if (cache.autoRev !== rev) {
+    cache.autoRev = rev;
     setHtmlPreservingFocus(layer.querySelector('[data-panel-region="auto-content"]'), autoContentHtml(entry, ctx));
   }
   const errEl = layer.querySelector('[data-panel-region="auto-error"]');
@@ -261,327 +213,18 @@ function updateAutoPanel(layer, entry, ctx) {
   syncAutoFooter(layer, entry);
 }
 
-function legacyKindInfo(kind) {
-  if (kind === 'temp') return { label: '临时残留', badge: 'danger', action: '确认后直删' };
-  if (kind === 'duplicate') return { label: '重复副本', badge: 'warn', action: '确认后直删' };
-  return { label: '仅本地独有', badge: 'accent', action: '移入回收站（30 天）' };
-}
-
-function cleanupListHtml(entry, ctx) {
-  const selected = new Set(entry.selected || []);
-  const items = ctx.data.legacySkills || [];
-  if (items.length === 0) {
-    return `<div class="sm-empty-box">当前没有可清理的旧目录残留。</div>`;
-  }
-  return items
-    .map((item) => {
-      const info = legacyKindInfo(item.kind);
-      const checked = selected.has(item.name);
-      return `
-        <label class="sm-legacy-row${checked ? ' is-checked' : ''}">
-          <input type="checkbox" class="sm-skill-check" data-action="toggle-cleanup-item" data-name="${esc(item.name)}" data-fid="cl-item:${esc(item.name)}" ${checked ? 'checked' : ''} ${entry.busy || ctx.readonly ? 'disabled' : ''} />
-          <span class="sm-legacy-main">
-            <span class="sm-legacy-name">${esc(item.name)}</span>
-            <span class="sm-legacy-sub">${info.action}</span>
-          </span>
-          ${badgeHtml(info.label, info.badge)}
-        </label>
-      `;
-    })
-    .join('');
-}
-
-function cleanupReportHtml(report) {
-  if (!report) return '';
-  const removed = Array.isArray(report.removed) ? report.removed : [];
-  const trashed = Array.isArray(report.trashed) ? report.trashed : [];
-  const errors = Array.isArray(report.errors) ? report.errors : [];
-  const head = report.ok
-    ? `<strong>本次清理完成：直接删除 ${removed.length} 项，移入 30 天回收站 ${trashed.length} 项。</strong>`
-    : `<strong>部分项目未成功：已直接删除 ${removed.length} 项，已移入回收站 ${trashed.length} 项，失败 ${errors.length} 项。</strong>`;
-  const errList = errors.length
-    ? `<ul class="sm-compact-list">${errors.map((e) => `<li><code>${esc(e.name)}</code>：${esc(e.error)}</li>`).join('')}</ul>`
-    : '';
-  const trashNote = trashed.length
-    ? `<div class="sm-hint-text">已移入回收站的目录可在下方「可恢复回收站」中随时恢复。</div>`
-    : '';
-  return head + errList + trashNote;
-}
-
-function trashListHtml(ctx, entry) {
-  const items = ctx.data.trashItems || [];
-  if (items.length === 0) return `<div class="sm-hint-text">回收站为空。</div>`;
-  return items
-    .map((item) => {
-      const expiresTs = Date.parse(item.expiresAt || '');
-      const daysLeft = Number.isFinite(expiresTs)
-        ? Math.max(0, Math.ceil((expiresTs - Date.now()) / 86400000))
-        : null;
-      const busy = entry.restoringId === item.id;
-      return `
-        <div class="sm-trash-row">
-          <div class="sm-trash-info">
-            <div class="sm-trash-name"><code>${esc(item.originalName)}</code></div>
-            <div class="sm-legacy-sub">移入时间 ${esc(formatDate(item.trashedAt))} · ${daysLeft !== null ? `剩余约 ${daysLeft} 天` : `到期 ${esc(formatDate(item.expiresAt))}`}</div>
-            <div class="sm-path-text" title="${esc(item.originalPath || '')}">${esc(item.originalPath || '')}</div>
-          </div>
-          <button type="button" class="sm-btn sm" data-action="restore-trash" data-id="${esc(item.id)}" data-fid="trash-r:${esc(item.id)}" ${busy || entry.busy || ctx.readonly ? 'disabled' : ''}>${busy ? '恢复中…' : '恢复'}</button>
-        </div>
-      `;
-    })
-    .join('');
-}
-
-export function syncCleanupCounts(layer, entry) {
-  const selectedCount = (entry.selected || []).length;
-  const countEl = layer.querySelector('[data-panel-region="cleanup-count"]');
-  if (countEl) {
-    const total = (entry._totalLegacy ?? selectedCount);
-    countEl.textContent = `已选 ${selectedCount} / ${total} 项（按类别分级处理）`;
-  }
-  const submitLabel = layer.querySelector('[data-cleanup-submit-label]');
-  if (submitLabel) submitLabel.textContent = `确认处理 (${selectedCount})`;
-  const submitBtn = layer.querySelector('[data-fid="cleanup-submit"]');
-  if (submitBtn) submitBtn.disabled = entry.busy || selectedCount === 0;
-}
-
-function cleanupShell(entry, ctx) {
-  const paths = ctx.data.paths || {};
-  const legacyCount = ctx.data.legacySkills.length;
-  entry._totalLegacy = legacyCount;
-  return panelShell(entry, {
-    title: '清理旧版直连目录',
-    subtitle: `目录位置：${paths.legacySkillsDir || '~/.gemini/config/skills'}`,
-    bodyHtml: `
-      <div class="sm-inline-alert is-warn">
-        <strong>按类别分级处理，绝不触碰源目录。</strong>
-        <ul class="sm-compact-list">
-          <li><code>duplicate</code> 重复副本 / <code>temp</code> 临时残留：确认后直接删除（链接仅解除链接）。</li>
-          <li><code>local-only</code> 仅本地独有：移入 30 天回收站，可在下方一键恢复。</li>
-        </ul>
-        <div class="sm-hint-text">源目录 <code>${esc(paths.sourceSkillsDir || '')}</code> 不会被修改。建议同时在 CC Switch 中关闭向 Antigravity 的同步。</div>
-      </div>
-      <div class="sm-inline-alert ${entry.report && !entry.report.ok ? 'is-danger' : 'is-ok'}" data-panel-region="cleanup-report" ${entry.report ? '' : 'hidden'}></div>
-      <div class="sm-toolbar-subrow">
-        <span class="sm-hint-text" data-panel-region="cleanup-count"></span>
-        <div class="sm-action-row">
-          <button type="button" class="sm-btn sm ghost" data-action="cleanup-select-defaults" data-fid="cl-def" ${entry.busy || ctx.readonly ? 'disabled' : ''}>推荐勾选</button>
-          <button type="button" class="sm-btn sm ghost" data-action="cleanup-select-none" data-fid="cl-none" ${entry.busy || ctx.readonly ? 'disabled' : ''}>全不选</button>
-        </div>
-      </div>
-      <div class="sm-legacy-list" data-panel-region="cleanup-list"></div>
-      <details class="sm-trash-details" data-panel-region="trash-details" ${entry.openTrash ? 'open' : ''}>
-        <summary><span data-trash-summary-text>可恢复回收站</span></summary>
-        <div class="sm-trash-body" data-panel-region="trash-list"></div>
-      </details>
-    `,
-    footHtml: `
-      <button type="button" class="sm-btn" data-action="close-overlay" data-fid="cleanup-close">关闭</button>
-      <button type="button" class="sm-btn danger" data-action="submit-cleanup-legacy" data-fid="cleanup-submit" ${ctx.readonly ? 'disabled' : ''}><span data-cleanup-submit-label>确认处理</span></button>
-    `,
-  });
-}
-
-function updateCleanupPanel(layer, entry, ctx) {
-  const legacy = ctx.data.legacySkills || [];
-  const validNames = new Set(legacy.map((x) => x.name));
-  if (entry._prunedSig !== legacy.map((x) => x.name).join('|')) {
-    entry._prunedSig = legacy.map((x) => x.name).join('|');
-    entry.selected = (entry.selected || []).filter((n) => validNames.has(n));
-  }
-  entry._totalLegacy = legacy.length;
-
-  const rev = entry._cleanupRev || 0;
-  if (layer._cleanupRev !== rev || layer._cleanupLegacyCount !== legacy.length) {
-    layer._cleanupRev = rev;
-    layer._cleanupLegacyCount = legacy.length;
-    setHtmlPreservingFocus(layer.querySelector('[data-panel-region="cleanup-list"]'), cleanupListHtml(entry, ctx));
-  }
-
-  syncCleanupCounts(layer, entry);
-
-  const reportEl = layer.querySelector('[data-panel-region="cleanup-report"]');
-  if (reportEl && layer._reportRef !== entry.report) {
-    layer._reportRef = entry.report || null;
-    reportEl.hidden = !entry.report;
-    reportEl.className = `sm-inline-alert ${entry.report && entry.report.ok ? 'is-ok' : 'is-danger'}`;
-    reportEl.innerHTML = entry.report ? cleanupReportHtml(entry.report) : '';
-  }
-
-  const summaryText = layer.querySelector('[data-trash-summary-text]');
-  if (summaryText) summaryText.textContent = `可恢复回收站（${ctx.data.trashItems.length}）· 保留 30 天`;
-
-  const trashSig = `${ctx.data.trashItems.map((t) => t.id).join(',')}|${entry.restoringId || ''}|${entry.busy}|${ctx.readonly}`;
-  if (layer._trashSig !== trashSig) {
-    layer._trashSig = trashSig;
-    setHtmlPreservingFocus(layer.querySelector('[data-panel-region="trash-list"]'), trashListHtml(ctx, entry));
-  }
-}
-
-function contextPickerShell(entry) {
-  const isGlobal = entry.kind === 'global';
-  return panelShell(entry, {
-    title: isGlobal ? '选择全局分组' : '选择项目',
-    subtitle: '支持多关键词搜索，点名称切换上下文',
-    bottom: true,
-    bodyHtml: `
-      <div class="sm-modal-fixed-tools">
-        ${searchSlotHtml('context')}
-      </div>
-      <div class="sm-context-list" data-panel-region="context-list"></div>
-    `,
-    footHtml: isGlobal
-      ? `<button type="button" class="sm-btn sm" data-action="auto-classify" data-close-sheet="1" data-fid="ctx-auto-cl">自动归类未分组</button><span class="sm-grow"></span><button type="button" class="sm-btn primary sm" data-action="open-create-global" data-close-sheet="1" data-fid="ctx-new-g">+ 新建分组</button>`
-      : `<span class="sm-hint-text sm-grow">目录不存在的项目不可开启开关</span><button type="button" class="sm-btn primary sm" data-action="open-add-project" data-close-sheet="1" data-fid="ctx-add-p">+ 添加项目</button>`,
-  });
-}
-
-function updateContextPicker(layer, entry, ctx) {
-  mountPersistentSearch(layer.querySelector('[data-search-slot="context"]'), 'context', {
-    placeholder: entry.kind === 'global' ? '搜索分组名称或描述…' : '搜索项目名称或路径…',
-    label: entry.kind === 'global' ? '搜索全局分组' : '搜索项目',
-    value: ctx.ui.searches.context || '',
-  });
-
-  const tokens = tokenizeQuery(ctx.ui.searches.context || '');
-  const listEl = layer.querySelector('[data-panel-region="context-list"]');
-  let html = '';
-
-  if (entry.kind === 'global') {
-    const groups = (ctx.data.globalGroups || []).filter((g) => matchesQuery(g, tokens));
-    html = groups.length
-      ? groups
-          .map((g) => {
-            const sel = g.id === ctx.ui.selectedGlobalGroupId;
-            const pending = ctx.isPending(globalToggleControlKey(g.id));
-            return `
-              <div class="sm-context-item${sel ? ' is-selected' : ''}">
-                <button type="button" class="sm-context-select" data-action="context-select-group" data-group-id="${esc(g.id)}" data-fid="ctx-pick-g:${esc(g.id)}">
-                  ${dotHtml(g.color)}
-                  <span class="sm-context-item-text">
-                    <span class="sm-context-item-name">${esc(g.name)}</span>
-                    <span class="sm-context-item-sub">${g.skillCount ?? (g.skills || []).length} 个 · ~${fmtNum(g.tokens)} tok${g.enabled ? ' · 全局已开' : ''}</span>
-                  </span>
-                </button>
-                ${controlSwitchHtml({
-                  action: 'toggle-global-group',
-                  checked: ctx.pendingValue(globalToggleControlKey(g.id), Boolean(g.enabled)),
-                  pending,
-                  disabled: ctx.readonly || pending,
-                  label: `全局开启「${g.name}」`,
-                  dataset: { groupId: g.id },
-                  fid: `ctx-gt:${g.id}`,
-                })}
-              </div>
-            `;
-          })
-          .join('')
-      : `<div class="sm-empty-box">没有匹配的全局分组</div>`;
-  } else {
-    const projects = (ctx.data.projects || []).filter((p) =>
-      matchesQuery({ name: p.name, description: p.path, path: p.path }, tokens),
-    );
-    html = projects.length
-      ? projects
-          .map((p) => {
-            const sel = Boolean(ctx.selectedProject && ctx.selectedProject.path === p.path);
-            return `
-              <div class="sm-context-item${sel ? ' is-selected' : ''}">
-                <button type="button" class="sm-context-select" data-action="context-select-project" data-project-path="${esc(p.path)}" data-path="${esc(p.path)}" data-fid="ctx-pick-p:${esc(p.pathKey || p.path)}">
-                  <span class="sm-context-item-text">
-                    <span class="sm-context-item-name">${esc(p.name)}</span>
-                    <span class="sm-context-item-sub">${p.exists ? esc(p.path) : '目录不存在'}</span>
-                  </span>
-                  ${!p.exists ? badgeHtml('缺失', 'danger') : p.isGitRepo ? badgeHtml('Git', 'mono') : ''}
-                </button>
-              </div>
-            `;
-          })
-          .join('')
-      : `<div class="sm-empty-box">没有匹配的项目</div>`;
-  }
-  setHtmlPreservingFocus(listEl, html);
-}
-
-function contextMenuShell(entry, ctx) {
-  const disWrite = ctx.readonly ? 'disabled' : '';
-  const items = [];
-  const pushBtn = (label, action, extraAttrs = '', danger = false) => {
-    items.push(
-      `<button type="button" class="sm-menu-item${danger ? ' danger' : ''}" data-action="${action}" data-close-sheet="1" ${extraAttrs}>${esc(label)}</button>`,
-    );
-  };
-
-  if (entry.kind === 'global') {
-    pushBtn('新建全局分组', 'open-create-global', disWrite);
-    const ungrouped = ctx.data.sourceStatus?.ungroupedCount || 0;
-    pushBtn(`自动归类未分组项 (${ungrouped})`, 'auto-classify', ctx.readonly || ungrouped === 0 ? 'disabled' : '');
-    const sel = ctx.data.globalGroups.find((g) => g.id === ctx.ui.selectedGlobalGroupId);
-    if (sel) {
-      const groups = ctx.data.globalGroups;
-      const idx = groups.findIndex((g) => g.id === sel.id);
-      pushBtn(`编辑当前分组：${sel.name}`, 'edit-global', `data-group-id="${esc(sel.id)}" ${disWrite}`);
-      pushBtn('复制当前分组', 'open-duplicate-group', `data-scope="global" data-group-id="${esc(sel.id)}" ${disWrite}`);
-      pushBtn('合并到其他分组…', 'open-merge-global', `data-group-id="${esc(sel.id)}" ${ctx.readonly || groups.length < 2 ? 'disabled' : ''}`);
-      pushBtn('上移当前分组', 'reorder-global', `data-dir="-1" data-group-id="${esc(sel.id)}" ${ctx.readonly || idx <= 0 ? 'disabled' : ''}`);
-      pushBtn('下移当前分组', 'reorder-global', `data-dir="1" data-group-id="${esc(sel.id)}" ${ctx.readonly || idx < 0 || idx >= groups.length - 1 ? 'disabled' : ''}`);
-      pushBtn('预览全局 skills.json', 'preview-compiled', 'data-scope="global"');
-      pushBtn('删除当前分组', 'open-delete-global', `data-group-id="${esc(sel.id)}" ${disWrite}`, true);
-    }
-  } else {
-    pushBtn('添加项目目录', 'open-add-project', '');
-    const p = ctx.selectedProject;
-    if (p) {
-      pushBtn('新建项目专属分组', 'open-create-exclusive', `data-project-path="${esc(p.path)}" ${!p.exists || ctx.readonly ? 'disabled' : ''}`);
-      pushBtn('预览 .agents/skills.json', 'preview-compiled', `data-scope="project" data-project-path="${esc(p.path)}"`);
-      if (p.discovered) {
-        pushBtn('清除项目配置', 'clear-project-config', `data-project-path="${esc(p.path)}" ${disWrite}`);
-      } else if (p.manual) {
-        pushBtn('移除项目', 'open-remove-project', `data-project-path="${esc(p.path)}" ${disWrite}`, true);
-      }
-    }
-  }
-
-  return panelShell(entry, {
-    title: entry.kind === 'global' ? '分组操作' : '项目操作',
-    bottom: true,
-    bodyHtml: `<div class="sm-menu-list">${items.join('')}</div>`,
-    footHtml: `<button type="button" class="sm-btn sm" data-action="close-overlay" data-fid="ctx-menu-cancel">取消</button>`,
-  });
-}
+const PANEL_HANDLERS = {
+  'exclusive-members': { shell: exclusiveShell, update: updateExclusivePanel },
+  'auto-classify': { shell: autoClassifyShell, update: updateAutoPanel },
+  'cleanup-legacy': { shell: cleanupShell, update: updateCleanupPanel },
+  'context-picker': { shell: contextPickerShell, update: updateContextPicker },
+  'context-menu': { shell: contextMenuShell, update: null },
+};
 
 export function renderPanelShell(entry, ctx) {
-  switch (entry.type) {
-    case 'exclusive-members':
-      return exclusiveShell(entry, ctx);
-    case 'auto-classify':
-      return autoClassifyShell(entry, ctx);
-    case 'cleanup-legacy':
-      return cleanupShell(entry, ctx);
-    case 'context-picker':
-      return contextPickerShell(entry);
-    case 'context-menu':
-      return contextMenuShell(entry, ctx);
-    default:
-      return '';
-  }
+  return PANEL_HANDLERS[entry.type]?.shell(entry, ctx) || '';
 }
 
 export function updatePanelDynamic(layer, entry, ctx) {
-  switch (entry.type) {
-    case 'exclusive-members':
-      updateExclusivePanel(layer, entry, ctx);
-      break;
-    case 'auto-classify':
-      updateAutoPanel(layer, entry, ctx);
-      break;
-    case 'cleanup-legacy':
-      updateCleanupPanel(layer, entry, ctx);
-      break;
-    case 'context-picker':
-      updateContextPicker(layer, entry, ctx);
-      break;
-    case 'context-menu':
-      break;
-  }
+  PANEL_HANDLERS[entry.type]?.update?.(layer, entry, ctx);
 }

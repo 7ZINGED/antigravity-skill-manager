@@ -1,5 +1,6 @@
 import { esc } from '../dom.mjs';
 import { icon } from '../icons.mjs';
+import { getPreviewActionFlags } from '../state.mjs';
 
 export function syncPreviewRail(mainRoot, ctx) {
   if (!mainRoot) return;
@@ -25,6 +26,10 @@ export function syncPreviewRail(mainRoot, ctx) {
       </div>
       <div class="sm-preview-rail-path" data-pr-path></div>
       <div class="sm-preview-rail-meta" data-pr-meta></div>
+      <div class="sm-preview-rail-actions" data-pr-actions>
+        <button type="button" class="sm-btn sm" data-action="open-preview-file" data-fid="pr-open-file" hidden>在编辑器打开</button>
+        <button type="button" class="sm-btn sm" data-action="attach-preview-context" data-fid="pr-attach-ctx" hidden>附到对话</button>
+      </div>
       <pre class="sm-preview-pre" data-pr-body tabindex="0"></pre>
     `;
     mainRoot.appendChild(aside);
@@ -34,7 +39,15 @@ export function syncPreviewRail(mainRoot, ctx) {
   const nameEl = aside.querySelector('[data-pr-name]');
   const pathEl = aside.querySelector('[data-pr-path]');
   const metaEl = aside.querySelector('[data-pr-meta]');
+  const openBtn = aside.querySelector('[data-fid="pr-open-file"]');
+  const attachBtn = aside.querySelector('[data-fid="pr-attach-ctx"]');
+  const actionsEl = aside.querySelector('[data-pr-actions]');
   const bodyEl = aside.querySelector('[data-pr-body]');
+
+  const { canAct, canAttach } = getPreviewActionFlags(preview, ctx.hostCapabilities);
+  if (openBtn) openBtn.hidden = !canAct;
+  if (attachBtn) attachBtn.hidden = !canAttach;
+  if (actionsEl) actionsEl.hidden = !canAct && !canAttach;
 
   nameEl.textContent = preview.name || '';
   pathEl.textContent = preview.path || '';

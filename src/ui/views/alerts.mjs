@@ -26,8 +26,9 @@ export function renderAlerts(root, ctx) {
         <div class="sm-banner-icon">${icon('alert', 16)}</div>
         <div class="sm-banner-text">
           <strong>未找到源 Skill 目录：</strong><code>${esc(paths.sourceSkillsDir || '未知路径')}</code>
-          <div class="sm-banner-sub">${esc(src.error || '请确认 CC Switch 源目录存在且可读')}</div>
+          <div class="sm-banner-sub">${esc(src.error || '请确认 CC Switch 源目录存在且可读')} · 非 CC Switch 用户可在 <code>mcp_config.json</code> 中配置环境变量 <code>SKILL_MANAGER_SOURCE_DIR</code> 指向自定义目录。</div>
         </div>
+        <button type="button" class="sm-btn sm" data-action="refresh" data-fid="alert-refresh">重新扫描</button>
       </div>
     `);
   }

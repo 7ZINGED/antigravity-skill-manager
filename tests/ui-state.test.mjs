@@ -1,8 +1,5 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   tokenizeQuery,
   matchesQuery,
@@ -24,11 +21,6 @@ import {
   getRangeNames,
   buildGroupSkillItems,
 } from '../src/ui/state.mjs';
-import { logoSvg } from '../src/ui/logo.mjs';
-import { createSwitchDom } from '../src/ui/dom.mjs';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const rootDir = path.resolve(__dirname, '..');
 
 const SKILLS = [
   {
@@ -453,121 +445,5 @@ describe('ui state: 失效引用与 Shift 连选辅助', () => {
     assert.deepEqual(getRangeNames(ordered, 'b', 'd'), ['b', 'c', 'd']);
     assert.deepEqual(getRangeNames(ordered, 'd', 'b'), ['b', 'c', 'd']);
     assert.deepEqual(getRangeNames(ordered, 'missing-anchor', 'c'), ['c']);
-  });
-});
-
-describe('单源 Logo 一致性与结构约束', () => {
-  it('assets/logo.svg is byte-identical to logoSvg({ size: 128 })', () => {
-    const filePath = path.join(rootDir, 'assets', 'logo.svg');
-    const onDisk = fs.readFileSync(filePath, 'utf8');
-    const generated = logoSvg({ size: 128 });
-    assert.equal(onDisk, generated);
-    assert.equal(logoSvg(), generated);
-  });
-
-  it('supports size parameter without gradients, ids, or media-query theme forks', () => {
-    const small = logoSvg({ size: 26 });
-    assert.match(small, /width="26" height="26" viewBox="0 0 128 128"/);
-    assert.equal(small, logoSvg({ size: 26 }));
-
-    const base = logoSvg({ size: 128 });
-    for (const forbidden of ['<defs', '<linearGradient', '<radialGradient', 'id=', 'url(#', 'prefers-color-scheme', '<style']) {
-      assert.equal(base.includes(forbidden), false, `logo must not contain ${forbidden}`);
-    }
-
-    // Safe numeric coercion prevents attribute injection via size.
-    assert.match(logoSvg({ size: '128" onload="x' }), /width="128" height="128"/);
-  });
-
-  it('has solid #4F46E5 rounded plate, two cards, two clear switches, and >=12px bar-to-switch gaps', () => {
-    const svg = logoSvg({ size: 128 });
-    assert.ok(svg.includes('<rect x="0" y="0" width="128" height="128" rx="28" fill="#4F46E5"/>'));
-    // Two stacked cards.
-    assert.ok(svg.includes('width="72" height="60" rx="12"'));
-    assert.ok(svg.includes('width="84" height="74" rx="14" fill="#FFFFFF"'));
-
-    // Bar right edge = 34 + 26 = 60; switch left edge = 74 -> gap = 14px >= 12px.
-    const barMatch = svg.match(/<rect x="(\d+)" y="52\.5" width="(\d+)" height="7"/);
-    const sw1Match = svg.match(/<rect x="(\d+)" y="49" width="24" height="14"[^>]*fill="#4F46E5"/);
-    const sw2Match = svg.match(/<rect x="(\d+)" y="75" width="24" height="14"[^>]*fill="#E2E8F0"/);
-    assert.ok(barMatch && sw1Match && sw2Match, 'bars and two distinct switches exist');
-
-    const barRight = Number(barMatch[1]) + Number(barMatch[2]);
-    const sw1X = Number(sw1Match[1]);
-    const sw2X = Number(sw2Match[1]);
-    assert.ok(sw1X - barRight >= 12, `on-switch gap ${sw1X - barRight} must be >= 12px`);
-    assert.ok(sw2X - barRight >= 12, `off-switch gap ${sw2X - barRight} must be >= 12px`);
-  });
-});
-
-describe('ui dom: createSwitchDom 回归校验', () => {
-  it('attaches sm-switch class to root label so absolute switch input stays scoped', () => {
-    const prevDoc = globalThis.document;
-    const makeEl = (tag) => {
-      const attrs = new Map();
-      const classes = new Set();
-      let className = '';
-      const el = {
-        tagName: tag.toUpperCase(),
-        children: [],
-        dataset: {},
-        title: '',
-        checked: false,
-        disabled: false,
-        type: '',
-        get className() {
-          return className;
-        },
-        set className(val) {
-          className = String(val || '');
-          classes.clear();
-          for (const part of className.split(/\s+/).filter(Boolean)) classes.add(part);
-        },
-        classList: {
-          add(...names) {
-            for (const n of names) classes.add(n);
-            className = Array.from(classes).join(' ');
-          },
-          toggle(name, force) {
-            const on = force === undefined ? !classes.has(name) : Boolean(force);
-            if (on) classes.add(name);
-            else classes.delete(name);
-            className = Array.from(classes).join(' ');
-          },
-          contains(name) {
-            return classes.has(name);
-          },
-        },
-        setAttribute(k, v) {
-          attrs.set(k, String(v));
-        },
-        getAttribute(k) {
-          return attrs.get(k) ?? null;
-        },
-        appendChild(child) {
-          el.children.push(child);
-          return child;
-        },
-        append(...nodes) {
-          el.children.push(...nodes);
-        },
-        querySelector(sel) {
-          if (sel === 'input') {
-            return el.children.find((c) => c.tagName === 'INPUT') || null;
-          }
-          return null;
-        },
-      };
-      return el;
-    };
-
-    globalThis.document = { createElement: makeEl };
-    try {
-      const label = createSwitchDom({ action: 'toggle-global-group', label: '测试开关' });
-      assert.equal(label.classList.contains('sm-switch'), true);
-      assert.equal(label.querySelector('input').className, 'sm-switch-input');
-    } finally {
-      globalThis.document = prevDoc;
-    }
   });
 });

@@ -1,3 +1,9 @@
+import { z } from 'zod';
+import { fsPathToFileUri } from './state.mjs';
+
+const ToggleAuxPaneResultSchema = z.object({ isError: z.boolean().optional() }).passthrough();
+const CONTEXT_CONTENT_MAX_CHARS = 12000;
+
 function readTextContent(res) {
   if (!Array.isArray(res?.content)) return '';
   return res.content
@@ -182,6 +188,57 @@ export function createApi(app) {
         { projectPath, gitExclude: Boolean(gitExclude) },
         '更新 Git 排除偏好失败',
       );
+    },
+    async openFileInHost(fsPath) {
+      const uri = fsPathToFileUri(fsPath);
+      if (!uri) return { ok: false, unsupported: false, reason: '无效的文件路径' };
+      if (!app || typeof app.request !== 'function') {
+        return { ok: false, unsupported: true, reason: '当前宿主不支持侧栏打开文件' };
+      }
+      try {
+        const res = await app.request(
+          {
+            method: 'com.google.antigravity/toggle-aux-pane',
+            params: { tabType: 'fileView', uri },
+          },
+          ToggleAuxPaneResultSchema,
+        );
+        if (res?.isError) {
+          return { ok: false, unsupported: false, reason: '当前视图无法在编辑器侧栏打开文件' };
+        }
+        return { ok: true };
+      } catch (err) {
+        const code = err?.code;
+        if (code === -32601) {
+          return { ok: false, unsupported: true, reason: '当前宿主不支持在编辑器中打开文件' };
+        }
+        return { ok: false, unsupported: false, reason: String(err?.message || err) };
+      }
+    },
+    async attachSkillToContext({ name, path: filePath, content } = {}) {
+      if (!app || typeof app.updateModelContext !== 'function') {
+        throw new Error('当前视图不支持附加到对话上下文');
+      }
+      const skillName = String(name || '').trim() || 'skill';
+      const body = String(content || '');
+      const clipped = body.length > CONTEXT_CONTENT_MAX_CHARS
+        ? `${body.slice(0, CONTEXT_CONTENT_MAX_CHARS)}\n\n...(内容已截断)`
+        : body;
+      const text = `Skill: ${skillName}${filePath ? `\nPath: ${filePath}` : ''}\n\n${clipped}`;
+      return app.updateModelContext({
+        content: [
+          {
+            type: 'text',
+            text,
+            _meta: {
+              'com.google.antigravity/ui': {
+                label: `Skill: ${skillName}`,
+                description: filePath || skillName,
+              },
+            },
+          },
+        ],
+      });
     },
   };
 }

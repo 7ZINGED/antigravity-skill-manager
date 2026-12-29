@@ -482,6 +482,17 @@
   color: var(--sm-danger);
 }
 
+.sm-preview-rail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 12px 8px;
+}
+
+.sm-preview-rail-actions[hidden] {
+  display: none;
+}
+
 .sm-preview-pre {
   flex: 1;
   min-height: 0;

@@ -259,6 +259,8 @@
   border-radius: 0;
   background: var(--sm-bg);
   list-style: none;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 48px;
   transition: background-color 0.12s ease;
 }
 
