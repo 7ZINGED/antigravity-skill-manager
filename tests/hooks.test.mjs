@@ -144,4 +144,9 @@ describe('check-dist-sync helpers', () => {
     assert.equal(shouldCheckStagedPaths(['package-lock.json']), true);
     assert.equal(shouldCheckStagedPaths(['assets/logo.svg']), true);
   });
+
+  it('locks repository text files to LF in .gitattributes for cross-OS check:dist', () => {
+    const attrs = fs.readFileSync(path.resolve('.gitattributes'), 'utf8');
+    assert.match(attrs, /^\* text=auto eol=lf$/m);
+  });
 });

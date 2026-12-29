@@ -41,7 +41,7 @@ const cssResult = await esbuild.build({
 
 const jsCode = jsResult.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const cssCode = cssResult.outputFiles[0].text.replace(/<\/style/gi, '<\\/style');
-const template = fs.readFileSync(path.join(uiDir, 'index.html'), 'utf8');
+const template = fs.readFileSync(path.join(uiDir, 'index.html'), 'utf8').replace(/\r\n/g, '\n');
 
 if (!template.includes('/*__INLINE_CSS__*/') || !template.includes('/*__INLINE_JS__*/')) {
   throw new Error('index.html is missing /*__INLINE_CSS__*/ or /*__INLINE_JS__*/ placeholders');
