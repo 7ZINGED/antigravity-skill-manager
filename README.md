@@ -4,7 +4,7 @@
 
 一个运行在本机的 Antigravity MCP App 插件，用于对 `~/.cc-switch/skills` 中的 Skill 进行**虚拟分组、跨项目分层叠加、一键开关与上下文 Token 预算管理**。
 
-插件对 `~/.cc-switch/skills` **严格只读**，不会移动、复制或修改源目录，完全保留 CC Switch 的 GitHub 更新能力；所有启停状态均编译为 Antigravity 原生支持的分层配置：
+插件对 `~/.cc-switch/skills` **严格只读**（绝不修改、移动或删除源文件），完全保留 CC Switch 的 GitHub 更新能力；所有启停状态均编译为 Antigravity 原生支持的分层配置，仅在启用项目级覆写时单向复制所需 Skill 到对应工作区的 `.agents/.sm-skills/`：
 
 - `~/.gemini/config/skill-layers/*.json`（全局虚拟层）
 - `~/.gemini/config/skills.json`（全局继承清单）
@@ -28,43 +28,58 @@
 
 - Node.js `>= 22.12.0`
 - 已安装并启用插件支持的 Antigravity 桌面客户端
-- 可选：`~/.cc-switch/skills` 目录（CC Switch 管理的 Skill 源目录）
+- 默认 Skill 源目录：`~/.cc-switch/skills`（若该目录不存在，则总库为空；非 CC Switch 用户可通过环境变量 `SKILL_MANAGER_SOURCE_DIR` 指定自定义 Skill 源目录）
 
 ## 安装到 Antigravity
 
-仓库已预构建 `dist/app.html`，克隆到 Antigravity 插件目录后只需安装运行时依赖：
+仓库已预构建 `dist/app.html` 与内联全部运行时依赖的单文件服务端 `dist/server.mjs`，普通用户克隆到 Antigravity 插件目录后**即可直接使用，无需执行 `npm ci`**（仅二次开发、运行测试或重新构建时需要安装开发依赖）：
 
 ### macOS / Linux
 
 ```bash
 git clone https://github.com/7ZINGED/antigravity-skill-manager.git ~/.gemini/config/plugins/skill-manager
-cd ~/.gemini/config/plugins/skill-manager
-npm ci --omit=dev
 ```
 
 ### Windows (PowerShell)
 
 ```powershell
 git clone https://github.com/7ZINGED/antigravity-skill-manager.git "$env:USERPROFILE\.gemini\config\plugins\skill-manager"
-Set-Location "$env:USERPROFILE\.gemini\config\plugins\skill-manager"
-npm ci --omit=dev
 ```
 
 安装完成后重启 Antigravity 或刷新插件/MCP 服务，在左侧栏入口打开 **Skill 分组管理** 即可使用（也可在对话中调用 `skill_manager_panel`）。
+
+> 提示：**首次启动会自动初始化配置**——第一次打开面板或调用 `sm_get_state` 时，插件会初始化 `state.json`、生成 9 个预设分组并默认开启 `general`，同时编译写入 `~/.gemini/config/skills.json` 与 `~/.gemini/config/skill-layers/general.json`；已有非托管的外部 `inherits` / `entries` 会原样保留，不会被覆盖。
 
 > 提示：macOS 从 Finder/Dock 启动桌面应用时可能不会继承 nvm/Homebrew 的 shell `PATH`，如 MCP 启动提示找不到 `node`，请确保宿主进程 `PATH` 可解析 `node`（可先在终端用 `which node` 确认）。
 
 > 提示：`mcp_config.json` 通过 `${PLUGIN_ROOT}` 与 `${PLUGIN_DATA}` 启动服务，运行数据保存在 Antigravity 分配的插件数据目录中，不会污染仓库目录。
 
+## 卸载与清理
+
+直接删除插件目录不会自动撤回已写入磁盘的编译配置与项目文件。如需彻底卸载并回滚：
+
+1. 卸载前，可在面板中先关闭全局分组并逐个清除/移除项目配置（会自动撤回受管理的继承条目、清空 `.agents/.sm-skills/` 并移除 `# >>> skill-manager` 注释块）。
+2. 在 Antigravity 插件管理页卸载，或删除插件目录：
+   - macOS / Linux：`~/.gemini/config/plugins/skill-manager`
+   - Windows：`%USERPROFILE%\.gemini\config\plugins\skill-manager`
+3. 按需手动清理以下可能残留的文件或目录（删除前请确认其中不包含你的非托管自定义配置）：
+   - `~/.gemini/config/skill-layers/`（虚拟分组层 JSON）
+   - `~/.gemini/config/skills.json` 中指向 `~/.gemini/config/skill-layers/` 的托管 `inherits` 条目
+   - `${PLUGIN_DATA}`（若未由宿主指定，则回退为 `~/.gemini/config/skill-manager-data/`，含 `state.json`、`meta-cache.json`、`undo/`、`trash/`）
+   - 各项目中不再需要的 `<project>/.agents/skills.json`、`<project>/.agents/.sm-skills/`，以及 `<project>/.git/info/exclude` 中 `# >>> skill-manager` 至 `# <<< skill-manager` 注释块
+
 ## 本地开发与验证
 
 ```bash
 npm ci
-npm run build:ui   # 从 src/ui/ 打包单文件 dist/app.html（< 1 MiB）并同步生成 assets/logo.svg
+npm run build      # 构建单文件 dist/app.html（< 1 MiB）、dist/server.mjs 并生成 assets/logo.svg
+npm run build:ui   # 仅构建前端单文件 dist/app.html 并同步生成 assets/logo.svg
+npm run build:server # 仅打包单文件 MCP 服务端 dist/server.mjs（缩短冷启动耗时）
 npm test           # 运行 Node 内置 test runner 单元测试
+npm run bench      # 量化冷启动与重开耗时（可加 --real 只读测本机目录）
 ```
 
-`dist/app.html` 会在每次读取 `ui://skill-manager/app.html` 资源时从磁盘动态加载，纯前端改动执行 `npm run build:ui` 后重新打开或刷新面板即可生效。
+`dist/app.html` 会在每次读取 `ui://skill-manager/app.html` 资源时按文件变更时间与大小按需刷新，纯前端改动执行 `npm run build:ui` 后重新打开或刷新面板即可生效。修改后端代码后执行 `npm run build:server` 并重启 MCP 服务即可生效。
 
 ## MCP 工具一览
 
@@ -89,10 +104,15 @@ npm test           # 运行 Node 内置 test runner 单元测试
 
 ```text
 ├── assets/logo.svg          # 由 src/ui/logo.mjs 单源生成的插件图标
-├── dist/app.html            # 预构建的单文件内联 MCP App 界面
+├── dist/
+│   ├── app.html             # 预构建的单文件内联 MCP App 界面
+│   └── server.mjs           # 预构建的单文件 MCP 服务端（缩短冷启动）
 ├── mcp_config.json          # Antigravity MCP 服务启动配置
 ├── plugin.json              # Antigravity 插件清单
+├── scripts/
+│   └── bench-startup.mjs    # 启动速度量化基准脚本
 ├── src/
+│   ├── build-server.mjs     # esbuild 服务端单文件打包脚本
 │   ├── build-ui.mjs         # esbuild 单文件打包与 Logo 生成脚本
 │   ├── presets.mjs          # 预设分组示例与加权关键词归类规则
 │   ├── server.mjs           # MCP stdio 服务端与工具注册
@@ -106,10 +126,23 @@ npm test           # 运行 Node 内置 test runner 单元测试
 ## 隐私与安全说明
 
 - **无遥测与无联网**：插件不发起任何外部网络请求，也不收集或上传任何本地配置。
-- **源目录只读**：始终不会修改或删除 `~/.cc-switch/skills/` 中的任何文件；项目级副本仅单向同步到工作区 `.agents/.sm-skills/`。
+- **源目录只读**：始终不会修改、移动或删除 `~/.cc-switch/skills/` 中的任何文件；项目级副本仅单向同步到工作区 `.agents/.sm-skills/`。
 - **不触碰宿主主配置**：不读取也不修改 Antigravity 的 `config.json`。
 - **预设示例脱敏**：`src/presets.mjs` 提供 9 个常见领域分组模板、精简后的公开示例 Skill 名称与关键词自动归类规则；首次初始化仅纳入本机磁盘实际存在的 Skill，用户可随时编辑或删除任何预设分组。
 
+### 本地文件访问边界
+
+| 访问类型 | 路径 | 说明 |
+| --- | --- | --- |
+| **只读** | `~/.cc-switch/skills/`（或 `SKILL_MANAGER_SOURCE_DIR`） | 扫描 Skill 目录与 `SKILL.md` 元数据/预览；仅单向复制项目所需副本，绝不回写源目录 |
+| **只读** | `~/.gemini/config/projects/*.json` | 自动发现本地 Antigravity 项目名称与目录路径 |
+| **只读 / 按需写入** | `<project>/.git/info/exclude` | 检测忽略实况；仅在自有 `# >>> skill-manager` / `# <<< skill-manager` 注释块内增删规则，不改 `.gitignore` |
+| **只读 / 按需写入** | `<project>/.agents/skills.json` | 保留非托管 `inherits` / `entries`，仅维护指向 `.agents/.sm-skills` 的受托管相对条目 |
+| **写入** | `~/.gemini/config/skills.json` 与 `~/.gemini/config/skill-layers/` | 编译全局继承清单与虚拟分组层 JSON（保留外部条目） |
+| **写入** | `<project>/.agents/.sm-skills/` | 单向同步项目启用的托管 Skill 副本与清单 `.sm-manifest.json` |
+| **写入** | `${PLUGIN_DATA}`（回退 `~/.gemini/config/skill-manager-data/`） | 存储 `state.json`、`meta-cache.json`、`undo/` 快照与 `trash/` 30 天回收站 |
+| **清理 / 删除** | `~/.gemini/config/skills/` | 仅在用户于面板确认调用 `sm_cleanup_legacy_skills`（仅 `app` 可见）时执行：同名重复目录与 `.cc-switch-toggle-*` 临时目录会被**直接删除**（符号链接仅 `unlink`），`local-only` 目录移入 30 天回收站并支持恢复 |
+
 ## License
 
-[MIT](./LICENSE) © 2026 7ZINGED
+[MIT License](https://github.com/7ZINGED/antigravity-skill-manager/blob/main/LICENSE) © 2026 7ZINGED
