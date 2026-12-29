@@ -14,7 +14,13 @@
   },
   "scripts": {
     "build:ui": "node src/build-ui.mjs",
-    "test": "node --test tests/*.test.mjs"
+    "build:server": "node src/build-server.mjs",
+    "build": "npm run build:ui && npm run build:server",
+    "test": "node --test tests/*.test.mjs",
+    "bench": "node scripts/bench-startup.mjs",
+    "prepare": "node -e \"const fs=require('node:fs'),cp=require('node:child_process');if(fs.existsSync('.git'))try{cp.execFileSync('git',['config','core.hooksPath','.githooks'],{stdio:'ignore'})}catch{}\"",
+    "check:sizes": "node scripts/check-file-sizes.mjs --all --strict",
+    "check:dist": "node scripts/check-dist-sync.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^1.0.0",
