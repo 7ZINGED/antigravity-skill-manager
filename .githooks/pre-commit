@@ -1,5 +1,3 @@
 #!/bin/sh
 set -e
-node scripts/check-file-sizes.mjs --staged
-node scripts/check-dist-sync.mjs --staged
-npm test
+node scripts/verify-ci.mjs --staged

@@ -9,6 +9,12 @@ import {
   shouldCheckStagedPaths,
 } from '../scripts/check-dist-sync.mjs';
 import { MAX_BYTES, checkFileSizes, isIgnoredPath } from '../scripts/check-file-sizes.mjs';
+import {
+  assertLfGitattributes,
+  findCrlfArtifacts,
+  findForbiddenLocalFiles,
+  listTestFiles,
+} from '../scripts/verify-ci.mjs';
 
 const SIZE_SCRIPT = path.resolve('scripts/check-file-sizes.mjs');
 
@@ -146,7 +152,42 @@ describe('check-dist-sync helpers', () => {
   });
 
   it('locks repository text files to LF in .gitattributes for cross-OS check:dist', () => {
-    const attrs = fs.readFileSync(path.resolve('.gitattributes'), 'utf8');
-    assert.match(attrs, /^\* text=auto eol=lf$/m);
+    assertLfGitattributes(process.cwd());
+  });
+});
+
+describe('verify-ci unified gate helpers', () => {
+  it('flags forbidden local-only guide files case-insensitively', () => {
+    assert.deepEqual(
+      findForbiddenLocalFiles(['README.md', 'AGENTS.md', 'glossary.md', 'src/server.mjs']),
+      ['AGENTS.md', 'glossary.md'],
+    );
+    assert.deepEqual(findForbiddenLocalFiles(['README.md', 'docs/adr/0001.md']), []);
+  });
+
+  it('detects CRLF artifacts and validates .gitattributes LF rule', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sm-verify-ci-'));
+    try {
+      const crlfFile = path.join(dir, 'bad.html');
+      const lfFile = path.join(dir, 'good.html');
+      fs.writeFileSync(crlfFile, 'line1\r\nline2\r\n', 'utf8');
+      fs.writeFileSync(lfFile, 'line1\nline2\n', 'utf8');
+      assert.deepEqual(findCrlfArtifacts(dir, ['bad.html', 'good.html']), ['bad.html']);
+      assert.throws(() => assertLfGitattributes(dir), /\.gitattributes/);
+      fs.writeFileSync(path.join(dir, '.gitattributes'), '* text=auto eol=lf\n', 'utf8');
+      assert.equal(assertLfGitattributes(dir), true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('wires pre-commit, pre-push, and GitHub Actions CI to verify-ci', () => {
+    const preCommit = fs.readFileSync(path.resolve('.githooks/pre-commit'), 'utf8');
+    const prePush = fs.readFileSync(path.resolve('.githooks/pre-push'), 'utf8');
+    const workflow = fs.readFileSync(path.resolve('.github/workflows/ci.yml'), 'utf8');
+    assert.match(preCommit, /node scripts\/verify-ci\.mjs --staged/);
+    assert.match(prePush, /node scripts\/verify-ci\.mjs/);
+    assert.match(workflow, /npm run check:ci/);
+    assert.ok(listTestFiles(process.cwd()).length >= 10);
   });
 });
