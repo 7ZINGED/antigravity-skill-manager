@@ -5,6 +5,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { createSkillManagerStore } from './store.mjs';
+import { createPluginUpdater } from './store/updater.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -42,6 +43,7 @@ function parseDataDirArg(argv) {
 
 const dataDir = parseDataDirArg(process.argv.slice(2));
 const store = createSkillManagerStore({ dataDir });
+const updater = createPluginUpdater({ pluginDir: rootDir });
 let appliedVisibility = store.getModelToolVisibility();
 const managedTools = [];
 
@@ -459,6 +461,26 @@ registerManagedTool(
   },
   (args) => store.setProjectGitExclude(args),
   'write'
+);
+
+registerManagedTool(
+  'sm_check_update',
+  '检查插件更新',
+  '仅在用户手动触发时执行 git fetch 检查远程是否有新版本（强制仅面板可见）',
+  {},
+  () => updater.checkUpdate(),
+  'app-only'
+);
+
+registerManagedTool(
+  'sm_apply_update',
+  '更新插件',
+  '将本地干净的 Git 插件目录 fast-forward 更新至远程最新版（分叉时可显式传入 forceReset，强制仅面板可见）',
+  {
+    forceReset: z.boolean().optional(),
+  },
+  (args) => updater.applyUpdate({ forceReset: Boolean(args.forceReset) }),
+  'app-only'
 );
 
 const transport = new StdioServerTransport();

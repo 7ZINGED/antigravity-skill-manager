@@ -52,6 +52,8 @@ describe('MCP stdio server', () => {
         'sm_add_project',
         'sm_remove_project',
         'sm_set_project_git_exclude',
+        'sm_check_update',
+        'sm_apply_update',
       ];
       assert.equal(appTools.length, expectedNames.length);
       for (const name of expectedNames) {
@@ -76,7 +78,12 @@ describe('MCP stdio server', () => {
       }
 
       const readonlySet = new Set(['sm_get_state', 'sm_preview_compiled_config', 'sm_preview_skill']);
-      const forcedAppOnly = new Set(['sm_cleanup_legacy_skills', 'sm_restore_legacy_trash']);
+      const forcedAppOnly = new Set([
+        'sm_cleanup_legacy_skills',
+        'sm_restore_legacy_trash',
+        'sm_check_update',
+        'sm_apply_update',
+      ]);
 
       const assertVisibilityMode = async (mode) => {
         const listRes = await sendReq('tools/list', {});

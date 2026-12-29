@@ -46,6 +46,7 @@ export function renderHeader(root, ctx) {
       <button type="button" class="sm-btn sm" data-action="undo-latest" data-fid="hdr-undo" title="${esc(undoTitle)}" ${!latestUndo || ctx.readonly ? 'disabled' : ''}>撤销</button>
       ${undoCount > 0 ? `<button type="button" class="sm-btn sm ghost" data-action="open-undo-history" data-fid="hdr-undo-history" title="查看最近 10 步撤销快照（24 小时内有效）">历史 (${undoCount})</button>` : ''}
       <button type="button" class="sm-btn sm ghost" data-action="open-model-tools" data-fid="open-model-tools" title="控制向 AI 对话暴露哪些 MCP 工具（默认仅面板，减少上下文占用）">${esc(visLabel)}</button>
+      <button type="button" class="sm-btn sm ghost" data-action="open-update" data-fid="open-update" title="检查插件是否有新版本（仅在点击时联网执行 git fetch）">更新</button>
       <button type="button" class="sm-btn sm" data-action="refresh" data-fid="refresh-btn" ${ui.refreshing ? 'disabled' : ''}>${ui.refreshing ? '扫描中…' : '重新扫描'}</button>
     </div>
   `;

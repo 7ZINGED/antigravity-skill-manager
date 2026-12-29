@@ -420,6 +420,57 @@ export function createWorkflows(runtime) {
     scheduleDataRender();
   }
 
+  async function checkPluginUpdate(entry) {
+    if (!entry || entry.checking || entry.updating) return;
+    entry.checking = true;
+    entry.applied = null;
+    entry.error = '';
+    scheduleRender('overlay');
+    try {
+      entry.info = await api.checkUpdate();
+    } catch (err) {
+      entry.error = err?.serverMessage || err?.message || String(err);
+    } finally {
+      entry.checking = false;
+      scheduleRender('overlay');
+    }
+  }
+
+  function openUpdateModal() {
+    const entry = overlays.push({
+      type: 'update-plugin',
+      checking: false,
+      updating: false,
+      info: null,
+      applied: null,
+      error: '',
+    });
+    void checkPluginUpdate(entry);
+  }
+
+  async function applyPluginUpdate(entry, { forceReset = false } = {}) {
+    if (!entry || entry.checking || entry.updating) return;
+    entry.updating = true;
+    entry.error = '';
+    scheduleRender('overlay');
+    try {
+      const res = await api.applyUpdate({ forceReset });
+      entry.info = res;
+      entry.applied = res;
+      showToast(
+        res?.updated ? `${res.message}，请重启 Antigravity 或重载插件` : res?.message || '当前已是最新版本',
+        res?.updated ? 'success' : 'info',
+        { duration: 6000 },
+      );
+    } catch (err) {
+      entry.error = err?.serverMessage || err?.message || String(err);
+      showToast(`更新失败：${entry.error}`, 'error', { duration: 5600 });
+    } finally {
+      entry.updating = false;
+      scheduleRender('overlay');
+    }
+  }
+
   return {
     openSkillPreview,
     loadCompiledInto,
@@ -434,5 +485,8 @@ export function createWorkflows(runtime) {
     restoreTrashItem,
     runConfirmModal,
     submitProjectRemoveModal,
+    openUpdateModal,
+    checkPluginUpdate,
+    applyPluginUpdate,
   };
 }

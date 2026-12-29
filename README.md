@@ -23,6 +23,7 @@
 - **宿主主题联动与预览快捷操作**：自动绑定 Antigravity 宿主 6 个 CSS 主题 Token（含 AA 回退），预览栏支持「在编辑器打开」与能力门控的「附到对话」，缺失源目录时给出 `SKILL_MANAGER_SOURCE_DIR` 引导与一键重扫；支持 `/` 搜索快捷键。
 - **无损 `.git/info/exclude` 管理**：仅在自有 `# >>> skill-manager` / `# <<< skill-manager` 注释块内管理 `.agents/skills.json` 与 `.agents/.sm-skills/` 忽略规则，不修改项目 `.gitignore`，区分「待生效 / 已忽略 / 未忽略」实况。
 - **安全分级清理旧版目录**：基于 `lstat` 识别符号链接，仅对重复/临时残留直接删除（链接仅 unlink），对 `local-only` 目录移入 30 天回收站并支持面板恢复。
+- **按需检查与更新插件**：顶栏「更新」按钮仅在用户手动点击时执行本机 `git fetch` 检查远程更新（后台零联网）；工作区干净时一键 fast-forward 更新，历史分叉时支持显式确认后强制对齐远程，并提示重启/重载生效。
 - **严格 JSON 恢复与零外网依赖**：配置文件损坏时自动备份为 `.corrupt-*.bak` 并进入 `readonly-recovery` 只读保护模式；界面单文件内联打包为 `dist/app.html`，无外部资源加载或网络请求，适配 MCP App 宿主严格沙箱。
 - **UI + 对话双模式调用**：既可在 Antigravity 左侧栏 / 辅助面板中通过 GUI 操作，也可按需打开 AI 工具可见性后在对话中查询、预览与批量调整分组。
 
@@ -90,7 +91,7 @@ npm run bench        # 量化冷启动与重开耗时（可加 --real 只读测�
 
 ## MCP 工具一览
 
-共注册 **12 个无冗余工具**（已移除与 `sm_apply_ops` 重复的 5 个旧版分组/开关工具）。默认 `modelToolVisibility = off`，向 AI 仅暴露面板入口以节省上下文；可在顶栏「AI 工具」弹窗切换 `off`（仅面板）/ `readonly`（只读 3 个工具）/ `all`（读写 9 个工具），变更后会实时发送 `notifications/tools/list_changed`。
+共注册 **14 个无冗余工具**（已移除与 `sm_apply_ops` 重复的 5 个旧版分组/开关工具）。默认 `modelToolVisibility = off`，向 AI 仅暴露面板入口以节省上下文；可在顶栏「AI 工具」切换 `off`（仅面板）/ `readonly`（只读 3 个工具）/ `all`（读写 9 个工具），变更后会实时发送 `notifications/tools/list_changed`。
 
 | 工具名 | 档位 / 默认可见性 | 说明 |
 | --- | --- | --- |
@@ -105,6 +106,7 @@ npm run bench        # 量化冷启动与重开耗时（可加 --real 只读测�
 | `sm_set_project_git_exclude` | `write`（默认仅 `app`） | 设置是否自动维护 `.git/info/exclude` 自有注释块 |
 | `sm_cleanup_legacy_skills` | 强制仅 `app` | 分级清理 `~/.gemini/config/skills/` 中的旧版残留目录 |
 | `sm_restore_legacy_trash` | 强制仅 `app` | 从 30 天回收站恢复 `local-only` 旧版 Skill 目录 |
+| `sm_check_update` / `sm_apply_update` | 强制仅 `app` | 仅在用户点击「更新」时通过本机 Git 检查与更新插件目录 |
 
 ## 目录结构
 
@@ -130,20 +132,21 @@ npm run bench        # 量化冷启动与重开耗时（可加 --real 只读测�
 │   ├── presets.mjs          # 预设分组示例与加权关键词归类规则
 │   ├── server.mjs           # MCP stdio 服务端与动态工具可见性控制
 │   ├── store.mjs            # Store 门面入口
-│   ├── store/               # 17 个内聚后端模块（事务、多步撤销、扫描、编译、Git 排除等）
+│   ├── store/               # 18 个内聚后端模块（事务、多步撤销、扫描、编译、Git 排除、更新等）
 │   └── ui/                  # 模块化前端源码（state/、views/、controllers/、styles/）
 └── tests/
     ├── helpers/             # 测试环境与复用 MCP stdio 客户端
     ├── hooks.test.mjs       # 门禁脚本、.gitattributes LF 与 CI 接线测试
     ├── mcp-server.test.mjs  # MCP 协议、精简工具与动态可见性测试
     ├── store-*.test.mjs     # 后端核心、事务、多步撤销、项目、性能与兼容性测试
+    ├── updater.test.mjs     # 本地 Git 裸仓更新检查、脏工作区拦截与分叉对齐测试
     ├── ui-host.test.mjs     # 宿主主题/能力门控、Logo 与状态归一化测试
     └── ui-state.test.mjs    # 前端过滤、排序、4 态叠加与 Token 统计测试
 ```
 
 ## 隐私与安全说明
 
-- **无遥测与无联网**：插件不发起任何外部网络请求，也不收集或上传任何本地配置。
+- **无遥测与无后台联网**：插件在启动与日常使用时绝不发起任何外部网络请求，也不收集或上传任何本地配置；仅在用户主动点击顶栏「更新」检查/应用更新时，调用本机 `git fetch` / `merge --ff-only`（或显式确认后的 `reset --hard`）访问配置的 Git 远程仓库。
 - **源目录只读**：始终不会修改、移动或删除 `~/.cc-switch/skills/` 中的任何文件；项目级副本仅单向同步到工作区 `.agents/.sm-skills/`。
 - **不触碰宿主主配置**：不读取也不修改 Antigravity 的 `config.json`。
 - **预设示例脱敏**：`src/presets.mjs` 提供 9 个常见领域分组模板、精简后的公开示例 Skill 名称与关键词自动归类规则；首次初始化仅纳入本机磁盘实际存在的 Skill，用户可随时编辑或删除任何预设分组。

@@ -242,6 +242,71 @@ function syncModelToolsModal(layer, entry, ctx) {
   updateFormBusyAndError(layer, entry, '保存可见性', ctx);
 }
 
+function syncUpdateModal(layer, entry) {
+  const bodyEl = layer.querySelector('[data-region="update-body"]');
+  const recheckBtn = layer.querySelector('[data-fid="upd-recheck"]');
+  const busy = Boolean(entry.checking || entry.updating);
+  if (recheckBtn) {
+    recheckBtn.disabled = busy;
+    recheckBtn.textContent = entry.checking ? '检查中…' : '重新检查';
+  }
+  updateErrorBox(layer.querySelector('[data-region="modal-error"]'), entry.error);
+  if (!bodyEl) return;
+
+  let html = '';
+  if (entry.checking) {
+    html = '<div class="sm-empty-box">正在通过 git fetch 检查远程仓库更新…</div>';
+  } else if (entry.updating) {
+    html = '<div class="sm-empty-box">正在拉取并应用更新，请稍候…</div>';
+  } else if (entry.applied && entry.applied.updated) {
+    const a = entry.applied;
+    html = `
+      <div class="sm-inline-alert is-ok">
+        <strong>更新成功：${esc(a.previousShortCommit || '')} → ${esc(a.currentShortCommit || '')}（v${esc(a.currentVersion || '')}）</strong>
+        <div>更新已写入本地插件目录。请<strong>重启 Antigravity</strong> 或在 <strong>Plugins Manager</strong> 中重新加载 <code>skill-manager</code> 使服务端新版本生效。</div>
+      </div>
+      <div class="sm-path-box">${esc(a.pluginDir || '')}</div>
+    `;
+  } else if (entry.info && !entry.info.supported) {
+    html = `
+      <div class="sm-inline-alert is-warn">
+        <strong>当前安装方式不支持自动更新</strong>
+        <div>${esc(entry.info.reason || '')}</div>
+      </div>
+      <div class="sm-path-box">v${esc(entry.info.currentVersion || '')} · ${esc(entry.info.pluginDir || '')}</div>
+    `;
+  } else if (entry.info) {
+    const info = entry.info;
+    const commits = Array.isArray(info.recentCommits) ? info.recentCommits : [];
+    const metaHtml = `
+      <div class="sm-mini-stats">
+        <div class="sm-mini-stat"><span>当前版本</span><strong>v${esc(info.currentVersion || '')} (${esc(info.currentShortCommit || '')})</strong></div>
+        <div class="sm-mini-stat"><span>远程版本</span><strong>v${esc(info.remoteVersion || '')} (${esc(info.remoteShortCommit || '')})</strong></div>
+        <div class="sm-mini-stat"><span>落后提交</span><strong>${info.behindCount || 0}</strong></div>
+        <div class="sm-mini-stat"><span>领先提交</span><strong>${info.aheadCount || 0}</strong></div>
+      </div>
+      <div class="sm-path-text" title="${esc(info.pluginDir || '')}">目录：${esc(info.pluginDir || '')} · 分支：${esc(info.branch || '')} → ${esc(info.upstream || '')} · 检查于 ${esc(formatDate(info.checkedAt))}</div>
+    `;
+    const commitListHtml = commits.length
+      ? `<div class="sm-subsection-label">待更新提交（最近 ${commits.length} 条）</div><ul class="sm-compact-list">${commits.map((c) => `<li><code>${esc(c.sha)}</code> ${esc(c.subject)}</li>`).join('')}</ul>`
+      : '';
+    if (!info.hasUpdate && !info.diverged && info.aheadCount === 0) {
+      html = `${metaHtml}<div class="sm-inline-alert is-ok">当前已是最新版本，无需更新。</div>`;
+    } else if (info.dirty) {
+      html = `${metaHtml}${commitListHtml}<div class="sm-inline-alert is-warn">检测到插件目录存在未提交的本地修改，已禁止自动更新以保护本地改动。</div>`;
+    } else if (info.canFastForward) {
+      html = `${metaHtml}${commitListHtml}<div class="sm-action-row"><button type="button" class="sm-btn primary sm" data-action="apply-update" data-fid="upd-apply">立即更新（fast-forward）</button></div>`;
+    } else if (info.aheadCount > 0) {
+      html = `${metaHtml}${commitListHtml}<div class="sm-inline-alert is-warn">本地提交历史与远程不一致（可能因远程重写历史或存在本地提交）。如确认丢弃本地分支差异，可执行强制对齐：</div><div class="sm-action-row"><button type="button" class="sm-btn danger sm" data-action="apply-update-reset" data-fid="upd-reset">强制对齐远程（git reset --hard）</button></div>`;
+    } else {
+      html = `${metaHtml}${commitListHtml}`;
+    }
+  } else {
+    html = '<div class="sm-empty-box">点击「重新检查」获取远程版本状态。</div>';
+  }
+  setHtmlPreservingFocus(bodyEl, html);
+}
+
 const formSync = (label) => (layer, entry, ctx) =>
   updateFormBusyAndError(layer, entry, label, ctx);
 
@@ -256,6 +321,7 @@ const MODAL_SYNC_HANDLERS = {
   'add-project': formSync('添加项目'),
   'model-tools': syncModelToolsModal,
   'undo-history': updateUndoHistoryList,
+  'update-plugin': syncUpdateModal,
   confirm(layer, entry, ctx) {
     const okBtn = layer.querySelector('[data-fid="confirm-ok"]');
     const cancelBtn = layer.querySelector('[data-fid="confirm-cancel"]');

@@ -391,6 +391,18 @@ export function createClickHandler(runtime, workflows, modals) {
           error: '',
         });
         break;
+      case 'open-update':
+        workflows.openUpdateModal();
+        break;
+      case 'check-update':
+        if (entry?.type === 'update-plugin') await workflows.checkPluginUpdate(entry);
+        break;
+      case 'apply-update':
+        if (entry?.type === 'update-plugin') await workflows.applyPluginUpdate(entry, { forceReset: false });
+        break;
+      case 'apply-update-reset':
+        if (entry?.type === 'update-plugin') await workflows.applyPluginUpdate(entry, { forceReset: true });
+        break;
       case 'dismiss-toast':
         clearToast();
         break;

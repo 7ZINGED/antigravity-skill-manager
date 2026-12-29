@@ -190,6 +190,12 @@ export function createApi(app) {
         '更新 Git 排除偏好失败',
       );
     },
+    checkUpdate() {
+      return callTool('sm_check_update', {}, '检查更新失败');
+    },
+    applyUpdate({ forceReset = false } = {}) {
+      return callTool('sm_apply_update', { forceReset: Boolean(forceReset) }, '更新插件失败');
+    },
     async openFileInHost(fsPath) {
       const uri = fsPathToFileUri(fsPath);
       if (!uri) return { ok: false, unsupported: false, reason: '无效的文件路径' };

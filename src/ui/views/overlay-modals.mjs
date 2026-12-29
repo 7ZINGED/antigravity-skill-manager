@@ -300,6 +300,22 @@ const MODAL_SHELL_RENDERERS = {
       submitText: '保存可见性',
     });
   },
+  'update-plugin'(entry) {
+    return modalShell(entry, {
+      title: '检查与更新插件',
+      subtitle: '仅在你手动点击时通过本机 Git 连接远程仓库，后台零联网',
+      wide: true,
+      bodyHtml: `
+        <div data-region="update-body"></div>
+        <div class="sm-inline-alert is-danger" data-region="modal-error" hidden></div>
+      `,
+      footHtml: `
+        <span class="sm-hint-text sm-grow" data-update-foot-hint>更新完成后需重启 Antigravity 或重载插件生效</span>
+        <button type="button" class="sm-btn sm" data-action="check-update" data-fid="upd-recheck">重新检查</button>
+        <button type="button" class="sm-btn primary sm" data-action="close-overlay" data-fid="upd-close">关闭</button>
+      `,
+    });
+  },
 };
 
 function defaultModalShell(entry) {
