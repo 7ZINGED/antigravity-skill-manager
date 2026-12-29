@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import { logoSvg } from './ui/logo.mjs';
+import { pruneZodLocales } from './build-utils.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -24,6 +25,7 @@ const jsResult = await esbuild.build({
   minify: true,
   write: false,
   legalComments: 'none',
+  plugins: [pruneZodLocales],
   define: {
     'process.env.NODE_ENV': '"production"',
   },

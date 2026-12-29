@@ -8,7 +8,10 @@ import { createSkillManagerStore } from './store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
-const appHtmlPath = path.join(rootDir, 'dist', 'app.html');
+const customAppHtml = process.env.SKILL_MANAGER_APP_HTML?.trim();
+const appHtmlPath = customAppHtml
+  ? path.resolve(customAppHtml)
+  : path.join(rootDir, 'dist', 'app.html');
 
 const APP_URI = 'ui://skill-manager/app.html';
 const APP_MIME = 'text/html;profile=mcp-app';
@@ -37,6 +40,18 @@ const server = new McpServer({
   version: '1.0.0',
 });
 
+let appHtmlCache = null;
+
+function readAppHtmlCached() {
+  const st = fs.statSync(appHtmlPath);
+  if (appHtmlCache && appHtmlCache.mtimeMs === st.mtimeMs && appHtmlCache.size === st.size) {
+    return appHtmlCache.text;
+  }
+  const text = fs.readFileSync(appHtmlPath, 'utf8');
+  appHtmlCache = { mtimeMs: st.mtimeMs, size: st.size, text };
+  return text;
+}
+
 server.registerResource(
   'skill-manager-ui',
   APP_URI,
@@ -47,7 +62,7 @@ server.registerResource(
     _meta: { ui: { prefersBorder: false } },
   },
   async (uri) => {
-    const html = fs.readFileSync(appHtmlPath, 'utf8');
+    const html = readAppHtmlCached();
     return {
       contents: [
         {
@@ -276,7 +291,7 @@ registerManagedTool(
   {
     refresh: z.boolean().optional(),
   },
-  (args) => store.getState({ refresh: Boolean(args.refresh) })
+  (args) => store.getStateAsync({ refresh: Boolean(args.refresh) })
 );
 
 registerManagedTool(
@@ -470,3 +485,13 @@ registerManagedTool(
 
 const transport = new StdioServerTransport();
 await server.connect(transport);
+
+const warmupTimer = setImmediate(() => {
+  try {
+    readAppHtmlCached();
+  } catch {
+    // ignore missing dist/app.html during non-UI usage
+  }
+  void store.warmup().catch(() => {});
+});
+warmupTimer.unref?.();
