@@ -386,11 +386,11 @@ async function loadState(refresh = false) {
 }
 
 function getActiveUndoToken() {
-  return ui.toast?.undoToken || extractUndoInfo(null, ui.data)?.token || '';
+  return ui.toast?.undoToken || extractUndoInfo(null, ui.data)?.token || ui.data?.undoHistory?.[0]?.token || '';
 }
 
-async function performUndo() {
-  const token = getActiveUndoToken();
+async function performUndo({ token: explicitToken = '', allowJump = false } = {}) {
+  const token = explicitToken || getActiveUndoToken();
   if (!token || undoInFlight || ui.toast?.busy) return;
   if (isReadonly()) {
     showToast('只读恢复模式下不能执行撤销写入', 'warning');
@@ -402,15 +402,19 @@ async function performUndo() {
     clearTimeout(toastTimer);
     toastTimer = null;
   }
-  scheduleRender('toast');
+  scheduleRender('header', 'toast', 'overlay');
   try {
     const res = await executor.run('sm-undo', () => {
       const args = { token };
+      if (allowJump) args.allowJump = true;
       const rev = getRevision();
       if (typeof rev === 'number') args.expectedRevision = rev;
       return api.undo(args);
     });
     applyServerState(extractServerState(res) || res);
+    if ((ui.data?.undoHistory || []).length === 0) {
+      removeOverlaysByType('undo-history', { render: false });
+    }
     ui.toast = null;
     showToast(`已撤销${res?.restoredLabel ? `：${res.restoredLabel}` : ''}`, 'success', { duration: 3600 });
     scheduleDataRender();
@@ -421,6 +425,7 @@ async function performUndo() {
     scheduleDataRender();
   } finally {
     undoInFlight = false;
+    scheduleRender('header', 'overlay');
   }
 }
 
@@ -444,7 +449,7 @@ const runtime = {
     closeTop: closeTopOverlay,
   },
   mutations: { run: runMutation, submitOps: submitOpsImmediate, reloadQuietly: reloadStateQuietly, loadState },
-  undo: { perform: performUndo, getActiveToken: getActiveUndoToken },
+  undo: { perform: performUndo, getActiveToken: getActiveUndoToken, isBusy: () => undoInFlight },
   preview: { getSeq: () => previewRequestSeq, nextSeq: () => ++previewRequestSeq },
 };
 

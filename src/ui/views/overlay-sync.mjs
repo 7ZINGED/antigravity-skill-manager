@@ -1,4 +1,4 @@
-import { esc, dotColor, setHtmlPreservingFocus, formatJsonValue } from '../dom.mjs';
+import { esc, dotColor, setHtmlPreservingFocus, formatJsonValue, formatDate } from '../dom.mjs';
 import { getPreviewActionFlags, isHexColor, memberControlKey } from '../state.mjs';
 import { badgeHtml, dotHtml, PALETTE } from './common.mjs';
 import { projectRemoveHintText } from './overlay-shells.mjs';
@@ -191,6 +191,57 @@ function updateBypassList(layer, ctx) {
   setHtmlPreservingFocus(listEl, `<div class="sm-bypass-list">${html}</div>`);
 }
 
+function formatRemainingTtl(expiresAt) {
+  const ts = Date.parse(expiresAt || '');
+  if (!Number.isFinite(ts)) return '即将过期';
+  const mins = Math.max(0, Math.ceil((ts - Date.now()) / 60000));
+  if (mins >= 60) return `剩余约 ${Math.floor(mins / 60)} 小时 ${mins % 60} 分钟`;
+  return `剩余约 ${mins} 分钟`;
+}
+
+function updateUndoHistoryList(layer, _entry, ctx) {
+  const listEl = layer.querySelector('[data-region="undo-history-list"]');
+  if (!listEl) return;
+  const items = Array.isArray(ctx.data.undoHistory) ? ctx.data.undoHistory : [];
+  if (items.length === 0) {
+    setHtmlPreservingFocus(listEl, '<div class="sm-empty-box">当前没有可回滚的历史快照。</div>');
+    return;
+  }
+  const html = items
+    .map((item, idx) => {
+      const btnText = idx === 0 ? '撤销此步' : `回滚至此步（含其后 ${idx} 步）`;
+      const metaParts = [
+        `#${idx + 1}${idx === 0 ? ' 最新' : ''}`,
+        formatDate(item.createdAt),
+        formatRemainingTtl(item.expiresAt),
+      ];
+      if (item.affectedProjectsCount > 0) metaParts.push(`影响 ${item.affectedProjectsCount} 个项目`);
+      return `<div class="sm-trash-row">
+        <div class="sm-trash-info">
+          <div class="sm-trash-name"><strong>${esc(item.label || '修改配置')}</strong> ${badgeHtml(`rev ${item.baseRevision} → ${item.resultingRevision}`, idx === 0 ? 'accent' : '')}</div>
+          <div class="sm-legacy-sub">${esc(metaParts.join(' · '))}</div>
+        </div>
+        <button type="button" class="sm-btn sm${idx === 0 ? ' primary' : ''}" data-action="undo-snapshot" data-token="${esc(item.token)}" data-index="${idx}" data-fid="uh-btn:${idx}" ${ctx.readonly ? 'disabled' : ''}>${esc(btnText)}</button>
+      </div>`;
+    })
+    .join('');
+  setHtmlPreservingFocus(listEl, html);
+}
+
+function syncModelToolsModal(layer, entry, ctx) {
+  const selected = entry.visibility || ctx.data.modelToolVisibility || 'off';
+  for (const row of layer.querySelectorAll('[data-mt-row]')) {
+    const val = row.getAttribute('data-mt-row');
+    row.classList.toggle('is-checked', val === selected);
+    const input = row.querySelector('input[type="radio"]');
+    if (input) {
+      input.checked = val === selected;
+      input.disabled = Boolean(entry.busy) || ctx.readonly;
+    }
+  }
+  updateFormBusyAndError(layer, entry, '保存可见性', ctx);
+}
+
 const formSync = (label) => (layer, entry, ctx) =>
   updateFormBusyAndError(layer, entry, label, ctx);
 
@@ -203,6 +254,8 @@ const MODAL_SYNC_HANDLERS = {
   'merge-group': formSync('确认合并'),
   'budget-form': formSync('保存预算'),
   'add-project': formSync('添加项目'),
+  'model-tools': syncModelToolsModal,
+  'undo-history': updateUndoHistoryList,
   confirm(layer, entry, ctx) {
     const okBtn = layer.querySelector('[data-fid="confirm-ok"]');
     const cancelBtn = layer.querySelector('[data-fid="confirm-cancel"]');

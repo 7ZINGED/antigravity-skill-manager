@@ -1,12 +1,23 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  DEFAULT_MODEL_TOOL_VISIBILITY,
   DEFAULT_TOKEN_BUDGET,
   EMPTY_EXTERNAL_INFO,
   HEX_COLOR_RE,
   ID_RE,
   MAX_REQUEST_CACHE,
 } from './constants.mjs';
+
+export function normalizeModelToolVisibility(raw, fallback = DEFAULT_MODEL_TOOL_VISIBILITY) {
+  if (typeof raw !== 'string') return fallback;
+  const v = raw.trim().toLowerCase();
+  if (!v) return fallback;
+  if (v === 'off' || v === '0' || v === 'false' || v === 'none') return 'off';
+  if (v === 'readonly' || v === 'read' || v === 'ro') return 'readonly';
+  if (v === 'all' || v === '1' || v === 'true' || v === 'full' || v === 'on') return 'all';
+  return fallback;
+}
 import {
   backupCorruptFile,
   dedupePreserveOrder,
@@ -37,6 +48,7 @@ export function isValidStateData(data) {
 export function configSignature(state) {
   return JSON.stringify({
     tokenBudget: state.tokenBudget,
+    modelToolVisibility: state.modelToolVisibility || DEFAULT_MODEL_TOOL_VISIBILITY,
     globalGroups: state.globalGroups,
     globalEnabledGroupIds: state.globalEnabledGroupIds,
     projects: state.projects,
@@ -100,6 +112,10 @@ export function createStateModel({ paths, compiler }) {
         typeof raw?.tokenBudget === 'number' && Number.isFinite(raw.tokenBudget) && raw.tokenBudget > 0
           ? Math.floor(raw.tokenBudget)
           : DEFAULT_TOKEN_BUDGET,
+      modelToolVisibility: normalizeModelToolVisibility(
+        raw?.modelToolVisibility,
+        DEFAULT_MODEL_TOOL_VISIBILITY
+      ),
       globalGroups: [],
       globalEnabledGroupIds: [],
       projects: {},
@@ -256,6 +272,8 @@ export function createStateModel({ paths, compiler }) {
     discoveredProjects,
     projectExternalsMap = null,
     undoAvailable = null,
+    undoHistory = [],
+    modelToolVisibilityEnv = null,
   }) {
     const { scan, nameSet, tokenMap } = sourceCtx;
     const { skills, sourceExists, sourceError } = scan;
@@ -413,13 +431,23 @@ export function createStateModel({ paths, compiler }) {
       };
     });
 
+    const modelToolVisibility = normalizeModelToolVisibility(
+      state.modelToolVisibility,
+      DEFAULT_MODEL_TOOL_VISIBILITY
+    );
+    const effectiveModelToolVisibility = modelToolVisibilityEnv || modelToolVisibility;
+
     return {
       ok: true,
       revision: state.revision,
       mode,
       recovery,
       tokenBudget: state.tokenBudget,
+      modelToolVisibility,
+      effectiveModelToolVisibility,
+      modelToolVisibilityEnvOverride: modelToolVisibilityEnv || null,
       undoAvailable,
+      undoHistory: Array.isArray(undoHistory) ? undoHistory : [],
       paths: {
         sourceSkillsDir: paths.sourceSkillsDir,
         sourceConfigPath: paths.sourceConfigPath,

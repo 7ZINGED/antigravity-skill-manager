@@ -143,10 +143,11 @@ export function createApi(app) {
     applyOps(args) {
       return callTool('sm_apply_ops', args, '写入配置失败');
     },
-    undo({ token, expectedRevision } = {}) {
+    undo({ token, expectedRevision, allowJump } = {}) {
       const args = {};
       if (token) args.token = token;
       if (typeof expectedRevision === 'number') args.expectedRevision = expectedRevision;
+      if (allowJump) args.allowJump = true;
       return callTool('sm_undo', args, '撤销失败');
     },
     autoClassify({ dryRun = true, assignments } = {}) {

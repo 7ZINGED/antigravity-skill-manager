@@ -8,6 +8,7 @@ import {
   StoreError,
   createLockManager,
   decodeFileUriToPath,
+  isPlainObject,
   normalizeFsPath,
   pathKey,
   readJsonStrict,
@@ -18,7 +19,13 @@ import { isGitExcluded, resolveGitExcludeFile, syncGitExclude } from './store/gi
 import { createLegacyManager } from './store/legacy-cleanup.mjs';
 import { createProjectDiscovery } from './store/project-discovery.mjs';
 import { createSkillScanner } from './store/scanner.mjs';
-import { createStateModel, findStateProjectKey, isValidStateData } from './store/state-model.mjs';
+import { DEFAULT_MODEL_TOOL_VISIBILITY } from './store/constants.mjs';
+import {
+  createStateModel,
+  findStateProjectKey,
+  isValidStateData,
+  normalizeModelToolVisibility,
+} from './store/state-model.mjs';
 import { createTransactionRunner } from './store/transactions.mjs';
 import { createUndoManager } from './store/undo-manager.mjs';
 
@@ -61,6 +68,7 @@ export function createSkillManagerStore(options = {}) {
   const undoDir = path.join(dataDir, 'undo');
   const lockDir = path.join(dataDir, '.state.lock');
   const sourceConfigPath = toAntigravityConfigPath(sourceSkillsDir, homeDir);
+  const modelToolVisibilityEnv = normalizeModelToolVisibility(process.env.SKILL_MANAGER_MODEL_TOOLS, null);
 
   let lastState = null;
   const setLastState = (st) => {
@@ -152,7 +160,8 @@ export function createSkillManagerStore(options = {}) {
     const trashItems = legacyMgr.listTrashItems({ cleanup: mode === 'ready' });
     const extGlobal = compiler.inspectExternalSkillsJson(globalSkillsJsonPath, state.managedLayerPaths, 'global');
     const discoveredProjects = discovery.discoverProjects(state);
-    const undoAvailable = mode === 'ready' ? undoMgr.getUndoAvailable() : null;
+    const undoHistory = mode === 'ready' ? undoMgr.listUndoHistory() : [];
+    const undoAvailable = undoHistory[0] || null;
     return stateModel.assembleStateResponse({
       state,
       mode,
@@ -163,6 +172,8 @@ export function createSkillManagerStore(options = {}) {
       extGlobal,
       discoveredProjects,
       undoAvailable,
+      undoHistory,
+      modelToolVisibilityEnv,
     });
   }
 
@@ -174,7 +185,8 @@ export function createSkillManagerStore(options = {}) {
     const legacySkills = scanner.scanLegacySkills(sourceCtx.nameSet);
     const trashItems = legacyMgr.listTrashItems({ cleanup: mode === 'ready' });
     const extGlobal = compiler.inspectExternalSkillsJson(globalSkillsJsonPath, state.managedLayerPaths, 'global');
-    const undoAvailable = mode === 'ready' ? undoMgr.getUndoAvailable() : null;
+    const undoHistory = mode === 'ready' ? undoMgr.listUndoHistory() : [];
+    const undoAvailable = undoHistory[0] || null;
     return stateModel.assembleStateResponse({
       state,
       mode,
@@ -186,6 +198,8 @@ export function createSkillManagerStore(options = {}) {
       discoveredProjects: discoveredResult.projects,
       projectExternalsMap: discoveredResult.projectExternalsMap,
       undoAvailable,
+      undoHistory,
+      modelToolVisibilityEnv,
     });
   }
 
@@ -237,9 +251,19 @@ export function createSkillManagerStore(options = {}) {
 
   const compat = createCompatApi({ runWriteTransaction: tx.runWriteTransaction, compiler });
 
+  function getModelToolVisibility() {
+    if (modelToolVisibilityEnv) return modelToolVisibilityEnv;
+    const res = readJsonStrict(statePath);
+    if (res.status === 'ok' && isPlainObject(res.data)) {
+      return normalizeModelToolVisibility(res.data.modelToolVisibility, DEFAULT_MODEL_TOOL_VISIBILITY);
+    }
+    return DEFAULT_MODEL_TOOL_VISIBILITY;
+  }
+
   return {
     getState: (args = {}) => readStateWithInitLocked(buildResponseFromState, Boolean(args?.refresh)),
     getStateAsync: (args = {}) => readStateWithInitLocked(buildResponseFromStateAsync, Boolean(args?.refresh)),
+    getModelToolVisibility,
     async warmup() {
       try {
         await scanner.scanSourceSkillsAsync({ refresh: false });

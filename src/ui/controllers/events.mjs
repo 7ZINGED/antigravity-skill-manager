@@ -67,7 +67,16 @@ export function bindAppEvents(runtime, { handleFormSubmit, handleSwitchChange, h
 
   rootEl.addEventListener('change', (event) => {
     const el = event.target;
-    if (!el || !el.dataset?.action) return;
+    if (!el) return;
+    if (el.name === 'model-tools-vis') {
+      const entry = overlays.fromEvent(event);
+      if (entry?.type === 'model-tools') {
+        entry.visibility = el.value;
+        scheduleRender('overlay');
+      }
+      return;
+    }
+    if (!el.dataset?.action) return;
     const action = el.dataset.action;
 
     if (action === 'select-skill') {

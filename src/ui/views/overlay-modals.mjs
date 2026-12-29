@@ -255,6 +255,51 @@ const MODAL_SHELL_RENDERERS = {
       footHtml: `<button type="button" class="sm-btn primary sm" data-action="close-overlay" data-fid="bypass-close">关闭</button>`,
     });
   },
+  'undo-history'(entry) {
+    return modalShell(entry, {
+      title: '撤销历史（最多保留最近 10 步）',
+      subtitle: '快照 24 小时内有效；可逐步回滚或一次跳回较早快照',
+      wide: true,
+      bodyHtml: `
+        <div class="sm-inline-alert is-accent">回滚会恢复目标快照前的配置并单调递增版本号。若直接跳回较早快照，位于其后的中间快照会一并弹出。</div>
+        <div class="sm-legacy-list" data-region="undo-history-list"></div>
+      `,
+      footHtml: `<span class="sm-hint-text sm-grow">快捷键 Ctrl+Z / Cmd+Z 可直接撤销最新一步</span><button type="button" class="sm-btn primary sm" data-action="close-overlay" data-fid="uh-close">关闭</button>`,
+    });
+  },
+  'model-tools'(entry, ctx, instanceNum) {
+    const selected = entry.visibility || ctx.data.modelToolVisibility || 'off';
+    const envOverride = ctx.data.modelToolVisibilityEnvOverride;
+    const opts = [
+      { value: 'off', title: '仅面板（推荐 · 零冗余上下文）', desc: '向 AI 隐藏全部 sm_* 工具，仅保留面板入口。GUI 功能 100% 正常。' },
+      { value: 'readonly', title: '只读查询（暴露 3 个工具）', desc: '允许 AI 调用 sm_get_state、sm_preview_compiled_config、sm_preview_skill，禁止 AI 写入。' },
+      { value: 'all', title: '完整读写（暴露 9 个工具）', desc: '允许 AI 调用全部读写与撤销工具（清理旧目录与恢复回收站仍强制仅面板可用）。' },
+    ];
+    return buildFormShell(entry, ctx, {
+      kind: 'model-tools',
+      formId: `sm-form-mt-${instanceNum}`,
+      title: 'AI 对话工具可见性',
+      subtitle: '控制哪些 MCP 工具注入 AI 对话上下文；已移除 5 个与 sm_apply_ops 重复的旧版命令',
+      innerHtml: `
+        ${envOverride ? `<div class="sm-inline-alert is-warn">当前环境变量 <code>SKILL_MANAGER_MODEL_TOOLS=${esc(envOverride)}</code> 正在覆盖已保存设置。移除该环境变量后，此处保存的值才会生效。</div>` : ''}
+        <div class="sm-legacy-list" data-region="model-tools-options">
+          ${opts
+            .map(
+              (o) => `<label class="sm-legacy-row${selected === o.value ? ' is-checked' : ''}" data-mt-row="${o.value}">
+                <input type="radio" name="model-tools-vis" value="${o.value}" ${selected === o.value ? 'checked' : ''} data-fid="mt-opt:${o.value}" />
+                <span class="sm-legacy-main">
+                  <span class="sm-legacy-name">${esc(o.title)}</span>
+                  <span class="sm-legacy-sub">${esc(o.desc)}</span>
+                </span>
+              </label>`,
+            )
+            .join('')}
+        </div>
+        <div class="sm-hint-text">保存后服务端会立即推送 <code>notifications/tools/list_changed</code>；若宿主缓存了工具清单，请在新对话或重载 MCP 后生效。</div>
+      `,
+      submitText: '保存可见性',
+    });
+  },
 };
 
 function defaultModalShell(entry) {

@@ -16,6 +16,6 @@ export function renderTabs(root, ctx) {
 
   setHtmlPreservingFocus(
     root,
-    `<div class="sm-tab-list" role="tablist" aria-label="主视图标签">${list}</div><div class="sm-tab-hint">勾选立即落盘 · 6s 内可撤销</div>`,
+    `<div class="sm-tab-list" role="tablist" aria-label="主视图标签">${list}</div><div class="sm-tab-hint">勾选立即落盘 · 支持 24h 多步撤销（Ctrl+Z）</div>`,
   );
 }

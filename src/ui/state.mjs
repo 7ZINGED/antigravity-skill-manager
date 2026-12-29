@@ -159,11 +159,25 @@ export function normalizeStateData(raw) {
   const globalEnabledGroupIds = Array.isArray(data.globalEnabledGroupIds)
     ? data.globalEnabledGroupIds
     : globalGroups.filter((g) => g.enabled).map((g) => g.id);
+  const validVis = ['off', 'readonly', 'all'];
+  const modelToolVisibility = validVis.includes(data.modelToolVisibility) ? data.modelToolVisibility : 'off';
+  const effectiveModelToolVisibility = validVis.includes(data.effectiveModelToolVisibility)
+    ? data.effectiveModelToolVisibility
+    : modelToolVisibility;
+  const undoHistory = Array.isArray(data.undoHistory)
+    ? data.undoHistory
+    : data.undoAvailable
+      ? [data.undoAvailable]
+      : [];
 
   return {
     ...data,
     mode: typeof data.mode === 'string' && data.mode ? data.mode : 'ready',
     tokenBudget: getTokenBudget(data),
+    modelToolVisibility,
+    effectiveModelToolVisibility,
+    modelToolVisibilityEnvOverride: data.modelToolVisibilityEnvOverride || null,
+    undoHistory,
     globalGroups,
     globalEnabledGroupIds,
     projects: Array.isArray(data.projects) ? data.projects : [],

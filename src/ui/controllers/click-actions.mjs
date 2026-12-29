@@ -1,18 +1,13 @@
 import { findVisibleByFid, getPersistentSearchInput } from '../dom.mjs';
 import {
   VALID_TABS,
-  buildGroupSkillItems,
-  buildMoveOps,
-  collectMissingRefs,
   findProjectByPath,
-  getMissingSkillNames,
   getPreviewActionFlags,
-  getRangeNames,
   getTokenBudget,
   isHexColor,
   memberControlKey,
 } from '../state.mjs';
-import { PALETTE } from '../views/common.mjs';
+import { createBatchActions } from './batch-actions.mjs';
 
 export function createClickHandler(runtime, workflows, modals) {
   let previewActionBusy = false;
@@ -22,68 +17,7 @@ export function createClickHandler(runtime, workflows, modals) {
   const { show: showToast, clear: clearToast } = toast;
   const { push: pushOverlay, removeById: removeOverlayById, closeTop: closeTopOverlay } = overlays;
   const { submitOps: submitOpsImmediate, loadState } = mutations;
-
-  function handleShiftSelect(skillName) {
-    const ordered = ui.lastLibraryOrder || [];
-    const desired = !ui.selectedSkillNames.has(skillName);
-    const range = ui.selectionAnchor ? getRangeNames(ordered, ui.selectionAnchor, skillName) : [skillName];
-    const names = range.length ? range : [skillName];
-    const next = new Set(ui.selectedSkillNames);
-    for (const name of names) {
-      if (desired) next.add(name);
-      else next.delete(name);
-    }
-    ui.selectedSkillNames = next;
-    ui.selectionAnchor = skillName;
-    scheduleRender('main', 'batch');
-  }
-
-  async function handleBatchOpClick(mode) {
-    const selected = Array.from(ui.selectedSkillNames);
-    if (selected.length === 0 || ui.batchBusy) return;
-    const groups = ui.data.globalGroups || [];
-    const target = groups.find((g) => g.id === ui.batchTargetGroupId) || groups[0] || null;
-    if (mode !== 'add' && mode !== 'remove' && mode !== 'move') return;
-    if (!target) {
-      showToast('请先新建一个全局分组作为目标', 'warning');
-      return;
-    }
-    if (mode === 'add') {
-      await workflows.requestBatchPreview(
-        [{ op: 'member.bulk', scope: 'global', groupId: target.id, add: selected }],
-        `将 ${selected.length} 个 Skill 加入「${target.name}」`,
-      );
-    } else if (mode === 'remove') {
-      await workflows.requestBatchPreview(
-        [{ op: 'member.bulk', scope: 'global', groupId: target.id, remove: selected }],
-        `从「${target.name}」移出 ${selected.length} 个 Skill`,
-      );
-    } else {
-      await workflows.requestBatchPreview(
-        buildMoveOps(groups, target.id, selected),
-        `将 ${selected.length} 个 Skill 移动到「${target.name}」`,
-      );
-    }
-  }
-
-  function handleBatchCreateGroup() {
-    const selected = Array.from(ui.selectedSkillNames);
-    if (selected.length === 0) return;
-    const count = ui.data.globalGroups.length;
-    pushOverlay({
-      type: 'group-form',
-      mode: 'create',
-      scope: 'global',
-      title: `从选中 ${selected.length} 个 Skill 新建分组`,
-      name: '',
-      description: '',
-      color: PALETTE[count % PALETTE.length],
-      customInputValue: PALETTE[count % PALETTE.length],
-      initialSkills: selected,
-      fromBatch: true,
-      busy: false,
-    });
-  }
+  const batch = createBatchActions(runtime, workflows);
 
   return async function handleClick(event) {
     if (event.shiftKey && !event.isComposing) {
@@ -91,7 +25,7 @@ export function createClickHandler(runtime, workflows, modals) {
       const cb = hitLabel?.querySelector('input[type="checkbox"][data-action="select-skill"]');
       if (cb && !cb.disabled) {
         event.preventDefault();
-        handleShiftSelect(cb.dataset.skill);
+        batch.handleShiftSelect(cb.dataset.skill);
         return;
       }
     }
@@ -244,74 +178,15 @@ export function createClickHandler(runtime, workflows, modals) {
       case 'open-delete-global':
         modals.openDeleteGlobalConfirm(actionEl.dataset.groupId || ui.selectedGlobalGroupId);
         break;
-      case 'bulk-filtered': {
-        const groupId = actionEl.dataset.groupId || ui.selectedGlobalGroupId;
-        const group = ui.data.globalGroups.find((g) => g.id === groupId);
-        if (!group || ui.batchBusy) break;
-        const mode = actionEl.dataset.mode === 'remove' ? 'remove' : 'add';
-        const items = buildGroupSkillItems({
-          skills: ui.data.skills,
-          group,
-          scope: 'global',
-          query: ui.searches.group || '',
-          filter: ui.groupFilter,
-          sortBy: ui.sortBy,
-        })
-          .filter((item) => !item.missing)
-          .map((item) => item.name);
-        if (items.length === 0) {
-          showToast('当前筛选下没有可操作的 Skill', 'info');
-          break;
-        }
-        const op = { op: 'member.bulk', scope: 'global', groupId, ...(mode === 'add' ? { add: items } : { remove: items }) };
-        await workflows.requestBatchPreview([op], `${mode === 'add' ? '加入' : '移出'}「${group.name}」的 ${items.length} 个筛选 Skill`, {
-          clearSelection: false,
-        });
+      case 'bulk-filtered':
+        await batch.handleBulkFiltered(actionEl);
         break;
-      }
-      case 'clean-group-missing': {
-        const scope = actionEl.dataset.scope === 'project' ? 'project' : 'global';
-        const projectPath = actionEl.dataset.projectPath || '';
-        const groupId = actionEl.dataset.groupId;
-        const group =
-          scope === 'project'
-            ? findProjectByPath(ui.data.projects, projectPath)?.exclusiveGroups?.find((g) => g.id === groupId)
-            : ui.data.globalGroups.find((g) => g.id === groupId);
-        if (!group) break;
-        const missing = getMissingSkillNames(group, ui.data.skills);
-        if (missing.length === 0) {
-          showToast('该分组没有失效引用', 'info');
-          break;
-        }
-        const op = { op: 'member.bulk', scope, groupId: group.id, remove: missing };
-        if (scope === 'project') op.projectPath = projectPath;
-        await workflows.requestBatchPreview([op], `清理「${group.name}」的 ${missing.length} 个失效引用`, {
-          clearSelection: false,
-        });
+      case 'clean-group-missing':
+        await batch.handleCleanGroupMissing(actionEl);
         break;
-      }
-      case 'clean-all-missing': {
-        const refs = collectMissingRefs(ui.data);
-        if (refs.length === 0 || ui.batchBusy) break;
-        const byGroup = new Map();
-        for (const ref of refs) {
-          const key = `${ref.scope}:${ref.projectPath || ''}:${ref.groupId}`;
-          if (!byGroup.has(key)) {
-            byGroup.set(key, { scope: ref.scope, projectPath: ref.projectPath || '', groupId: ref.groupId, names: new Set() });
-          }
-          byGroup.get(key).names.add(ref.name);
-        }
-        const ops = [];
-        for (const info of byGroup.values()) {
-          const op = { op: 'member.bulk', scope: info.scope, groupId: info.groupId, remove: Array.from(info.names) };
-          if (info.scope === 'project') op.projectPath = info.projectPath;
-          ops.push(op);
-        }
-        await workflows.requestBatchPreview(ops, `一键清理全部失效引用（${refs.length} 处引用）`, {
-          clearSelection: false,
-        });
+      case 'clean-all-missing':
+        await batch.handleCleanAllMissing();
         break;
-      }
       case 'remove-ghost': {
         const scope = actionEl.dataset.scope === 'project' ? 'project' : 'global';
         const projectPath = scope === 'project' ? actionEl.dataset.projectPath || '' : '';
@@ -441,10 +316,10 @@ export function createClickHandler(runtime, workflows, modals) {
         await workflows.refreshAutoClassify(entry);
         break;
       case 'batch-op':
-        await handleBatchOpClick(actionEl.dataset.mode);
+        await batch.handleBatchOpClick(actionEl.dataset.mode);
         break;
       case 'batch-create-group':
-        handleBatchCreateGroup();
+        batch.handleBatchCreateGroup();
         break;
       case 'clear-selection':
         ui.selectedSkillNames = new Set();
@@ -496,7 +371,25 @@ export function createClickHandler(runtime, workflows, modals) {
         pushOverlay({ type: 'bypass-list' });
         break;
       case 'undo-toast':
+      case 'undo-latest':
         await undo.perform();
+        break;
+      case 'open-undo-history':
+        pushOverlay({ type: 'undo-history', busy: false, error: '' });
+        break;
+      case 'undo-snapshot':
+        await undo.perform({
+          token: actionEl.dataset.token || '',
+          allowJump: Number(actionEl.dataset.index) > 0,
+        });
+        break;
+      case 'open-model-tools':
+        pushOverlay({
+          type: 'model-tools',
+          visibility: ui.data.modelToolVisibility || 'off',
+          busy: false,
+          error: '',
+        });
         break;
       case 'dismiss-toast':
         clearToast();

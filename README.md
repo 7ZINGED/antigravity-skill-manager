@@ -18,11 +18,13 @@
 - **全局分组 + 跨项目 4 态叠加 + 项目专属分组**：自由划分领域分组，跨项目查看「未生效 / 仅本项目生效 / 随全局生效 / 全局生效 · 冗余叠加」状态，并支持为单个项目新建专属分组。
 - **4 层瀑布汇总与 Token 预算**：按「全局开启基座 → 项目叠加全局分组 → 项目专属分组 → 外部保留与直连条目」去重计算上下文 Token 占用与预算占比。
 - **加权关键词自动归类**：对有效且未分组的 Skill 生成带置信度与理由的分类建议，支持 `dryRun` 预览与微调后批量应用。
-- **原子事务与撤销栈**：通过 `sm_apply_ops` 支持 `requestId` 幂等、CAS 并发校验、跨进程文件锁、相同内容跳过写入与 `sm_undo` 快照回滚（24 小时过期，最多保留最近 10 个快照）。
+- **真·多步撤销与快照历史**：通过 `sm_apply_ops` 支持 `requestId` 幂等、CAS 并发校验、跨进程文件锁、相同内容跳过写入；每次写事务保存快照（24 小时有效、最多保留最近 10 个），支持顶栏常驻「撤销」/「历史 (N)」按钮、`Ctrl+Z` / `Cmd+Z` 逐步回滚，以及 `allowJump: true` 直接跳回较早快照。
+- **按需暴露 MCP 工具（零冗余上下文）**：默认仅向 AI 暴露面板入口，全部 `sm_*` 工具默认仅面板可见；可在面板顶栏「AI 工具」切换 `off`（仅面板）/ `readonly`（3 个只读工具）/ `all`（9 个读写工具），支持 `SKILL_MANAGER_MODEL_TOOLS` 环境变量覆盖，并实时推送 `notifications/tools/list_changed`。
+- **宿主主题联动与预览快捷操作**：自动绑定 Antigravity 宿主 6 个 CSS 主题 Token（含 AA 回退），预览栏支持「在编辑器打开」与能力门控的「附到对话」，缺失源目录时给出 `SKILL_MANAGER_SOURCE_DIR` 引导与一键重扫；支持 `/` 搜索快捷键。
 - **无损 `.git/info/exclude` 管理**：仅在自有 `# >>> skill-manager` / `# <<< skill-manager` 注释块内管理 `.agents/skills.json` 与 `.agents/.sm-skills/` 忽略规则，不修改项目 `.gitignore`，区分「待生效 / 已忽略 / 未忽略」实况。
 - **安全分级清理旧版目录**：基于 `lstat` 识别符号链接，仅对重复/临时残留直接删除（链接仅 unlink），对 `local-only` 目录移入 30 天回收站并支持面板恢复。
 - **严格 JSON 恢复与零外网依赖**：配置文件损坏时自动备份为 `.corrupt-*.bak` 并进入 `readonly-recovery` 只读保护模式；界面单文件内联打包为 `dist/app.html`，无外部资源加载或网络请求，适配 MCP App 宿主严格沙箱。
-- **UI + 对话双模式调用**：既可在 Antigravity 左侧栏 / 辅助面板中通过 GUI 操作，也可通过 MCP 工具在对话中查询、预览与批量调整分组。
+- **UI + 对话双模式调用**：既可在 Antigravity 左侧栏 / 辅助面板中通过 GUI 操作，也可按需打开 AI 工具可见性后在对话中查询、预览与批量调整分组。
 
 ## 环境要求
 
@@ -72,55 +74,71 @@ git clone https://github.com/7ZINGED/antigravity-skill-manager.git "$env:USERPRO
 
 ```bash
 npm ci
-npm run build      # 构建单文件 dist/app.html（< 1 MiB）、dist/server.mjs 并生成 assets/logo.svg
-npm run build:ui   # 仅构建前端单文件 dist/app.html 并同步生成 assets/logo.svg
+npm run build        # 构建单文件 dist/app.html（< 1 MiB）、dist/server.mjs 并生成 assets/logo.svg
+npm run build:ui     # 仅构建前端单文件 dist/app.html 并同步生成 assets/logo.svg
 npm run build:server # 仅打包单文件 MCP 服务端 dist/server.mjs（缩短冷启动耗时）
-npm test           # 运行 Node 内置 test runner 单元测试
-npm run bench      # 量化冷启动与重开耗时（可加 --real 只读测本机目录）
+npm test             # 运行 Node 内置 test runner 单元测试
+npm run check:ci     # 统一 CI 门禁（禁入库文件、LF、文件大小、产物漂移、全量测试）
+npm run check:dist   # 校验预构建产物无漂移
+npm run check:sizes  # 严格检查 src/、scripts/、tests/ 单文件 <= 20,480 B
+npm run bench        # 量化冷启动与重开耗时（可加 --real 只读测本机目录）
 ```
+
+> 开发快路径：设置环境变量 `SKILL_MANAGER_APP_HTML`（会 `.trim()`，空白值自动忽略）可覆盖服务端读取的 `app.html` 路径；设置 `SKILL_MANAGER_MODEL_TOOLS=off|readonly|all` 可临时覆盖 AI 工具可见性设置。
 
 `dist/app.html` 会在每次读取 `ui://skill-manager/app.html` 资源时按文件变更时间与大小按需刷新，纯前端改动执行 `npm run build:ui` 后重新打开或刷新面板即可生效。修改后端代码后执行 `npm run build:server` 并重启 MCP 服务即可生效。
 
 ## MCP 工具一览
 
-| 工具名 | 可见性 | 说明 |
+共注册 **12 个无冗余工具**（已移除与 `sm_apply_ops` 重复的 5 个旧版分组/开关工具）。默认 `modelToolVisibility = off`，向 AI 仅暴露面板入口以节省上下文；可在顶栏「AI 工具」弹窗切换 `off`（仅面板）/ `readonly`（只读 3 个工具）/ `all`（读写 9 个工具），变更后会实时发送 `notifications/tools/list_changed`。
+
+| 工具名 | 档位 / 默认可见性 | 说明 |
 | --- | --- | --- |
 | `skill_manager_panel` | UI 入口（`global` / `aux_pane`） | 打开 Skill 分组管理面板，支持指定初始标签页与项目 |
-| `sm_get_state` | `app` + `model` | 读取 Skill、分组、项目、外部配置透视、回收站与恢复状态 |
-| `sm_apply_ops` | `app` + `model` | 批量事务操作（支持 11 种 op、`dryRun` 预览、`requestId` 幂等与 `expectedRevision`） |
-| `sm_undo` | `app` + `model` | 按撤销令牌与版本校验恢复最近事务快照 |
-| `sm_auto_classify_ungrouped` | `app` + `model` | 基于加权关键词对未分组有效 Skill 生成或应用归类建议 |
-| `sm_preview_compiled_config` | `app` + `model` | 只读预览 `global` 或 `project` 编译后的 `skills.json` 与外部条目计数 |
-| `sm_preview_skill` | `app` + `model` | 只读预览 `SKILL.md`（界面返回最多 65,536 字符，对话文本自动截断至 ≤4096 字符） |
-| `sm_cleanup_legacy_skills` | 仅 `app` | 分级清理 `~/.gemini/config/skills/` 中的旧版残留目录 |
-| `sm_restore_legacy_trash` | 仅 `app` | 从 30 天回收站恢复 `local-only` 旧版 Skill 目录 |
-| `sm_create_group` / `sm_update_group` / `sm_delete_group` | `app` + `model` | 兼容工具：新建、更新或删除全局/项目专属分组 |
-| `sm_toggle_global_group` | `app` + `model` | 兼容工具：开关全局虚拟分组 |
-| `sm_add_project` / `sm_remove_project` | `app` + `model` | 兼容工具：添加或移除项目（可选保留项目专属 layer 与 `skills.json`） |
-| `sm_toggle_project_group` | `app` + `model` | 兼容工具：开关项目的全局叠加分组或专属分组 |
-| `sm_set_project_git_exclude` | `app` + `model` | 兼容工具：设置是否自动维护 `.git/info/exclude` 注释块 |
+| `sm_get_state` | `readonly`（默认仅 `app`） | 读取 Skill、分组、项目、撤销栈、可见性设置与恢复状态 |
+| `sm_preview_compiled_config` | `readonly`（默认仅 `app`） | 只读预览 `global` 或 `project` 编译后的 `skills.json` 与外部条目计数 |
+| `sm_preview_skill` | `readonly`（默认仅 `app`） | 只读预览 `SKILL.md`（界面最多 65,536 字符，对话文本截断至 ≤4096 字符） |
+| `sm_apply_ops` | `write`（默认仅 `app`） | 批量事务操作（支持分组/成员/开关/`tokenBudget`/`modelToolVisibility`、`dryRun`、`requestId` 幂等与 `expectedRevision`） |
+| `sm_undo` | `write`（默认仅 `app`） | 按撤销令牌与版本校验多步回滚（`allowJump: true` 可直接跳回较早快照） |
+| `sm_auto_classify_ungrouped` | `write`（默认仅 `app`） | 基于加权关键词对未分组有效 Skill 生成或应用归类建议 |
+| `sm_add_project` / `sm_remove_project` | `write`（默认仅 `app`） | 添加或移除项目（可选保留项目专属 layer 与 `skills.json`） |
+| `sm_set_project_git_exclude` | `write`（默认仅 `app`） | 设置是否自动维护 `.git/info/exclude` 自有注释块 |
+| `sm_cleanup_legacy_skills` | 强制仅 `app` | 分级清理 `~/.gemini/config/skills/` 中的旧版残留目录 |
+| `sm_restore_legacy_trash` | 强制仅 `app` | 从 30 天回收站恢复 `local-only` 旧版 Skill 目录 |
 
 ## 目录结构
 
 ```text
+├── .githooks/               # pre-commit 与 pre-push（统一调用 scripts/verify-ci.mjs）
+├── .github/workflows/       # 双平台（ubuntu + windows）CI 工作流
 ├── assets/logo.svg          # 由 src/ui/logo.mjs 单源生成的插件图标
 ├── dist/
 │   ├── app.html             # 预构建的单文件内联 MCP App 界面
 │   └── server.mjs           # 预构建的单文件 MCP 服务端（缩短冷启动）
+├── docs/adr/                # 关键架构决策记录（0001–0003）
 ├── mcp_config.json          # Antigravity MCP 服务启动配置
 ├── plugin.json              # Antigravity 插件清单
 ├── scripts/
-│   └── bench-startup.mjs    # 启动速度量化基准脚本
+│   ├── bench-startup.mjs    # 启动速度量化基准脚本
+│   ├── check-dist-sync.mjs  # 预构建产物 SHA-256 漂移校验
+│   ├── check-file-sizes.mjs # 单文件 <= 20,480 B 门禁
+│   └── verify-ci.mjs        # 统一 CI 校验程序（npm run check:ci）
 ├── src/
 │   ├── build-server.mjs     # esbuild 服务端单文件打包脚本
 │   ├── build-ui.mjs         # esbuild 单文件打包与 Logo 生成脚本
+│   ├── build-utils.mjs      # 共享 esbuild 插件（pruneZodLocales）
 │   ├── presets.mjs          # 预设分组示例与加权关键词归类规则
-│   ├── server.mjs           # MCP stdio 服务端与工具注册
-│   ├── store.mjs            # 状态机、原子写入、锁、编译与回收站核心
-│   └── ui/                  # 模块化前端源码（样式、状态、DOM、视图）
+│   ├── server.mjs           # MCP stdio 服务端与动态工具可见性控制
+│   ├── store.mjs            # Store 门面入口
+│   ├── store/               # 17 个内聚后端模块（事务、多步撤销、扫描、编译、Git 排除等）
+│   └── ui/                  # 模块化前端源码（state/、views/、controllers/、styles/）
 └── tests/
-    ├── store.test.mjs       # 后端存储、事务、恢复与 MCP 协议测试
-    └── ui-state.test.mjs    # 前端状态、过滤排序、展示逻辑与 Logo 回归测试
+    ├── helpers/             # 测试环境与复用 MCP stdio 客户端
+    ├── hooks.test.mjs       # 门禁脚本、.gitattributes LF 与 CI 接线测试
+    ├── mcp-server.test.mjs  # MCP 协议、精简工具与动态可见性测试
+    ├── store-*.test.mjs     # 后端核心、事务、多步撤销、项目、性能与兼容性测试
+    ├── ui-host.test.mjs     # 宿主主题/能力门控、Logo 与状态归一化测试
+    └── ui-state.test.mjs    # 前端过滤、排序、4 态叠加与 Token 统计测试
 ```
 
 ## 隐私与安全说明

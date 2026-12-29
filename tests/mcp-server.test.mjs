@@ -49,34 +49,50 @@ describe('MCP stdio server', () => {
         'sm_restore_legacy_trash',
         'sm_preview_compiled_config',
         'sm_preview_skill',
-        'sm_create_group',
-        'sm_update_group',
-        'sm_delete_group',
-        'sm_toggle_global_group',
         'sm_add_project',
         'sm_remove_project',
-        'sm_toggle_project_group',
         'sm_set_project_git_exclude',
       ];
       assert.equal(appTools.length, expectedNames.length);
       for (const name of expectedNames) {
         assert.ok(appTools.some((t) => t.name === name), `missing tool ${name}`);
       }
+      for (const removed of [
+        'sm_create_group',
+        'sm_update_group',
+        'sm_delete_group',
+        'sm_toggle_global_group',
+        'sm_toggle_project_group',
+      ]) {
+        assert.equal(appTools.some((t) => t.name === removed), false, `${removed} should be removed`);
+      }
+      // Default visibility mode is 'off': all sm_* tools start app-only.
       for (const tool of appTools) {
-        if (tool.name === 'sm_cleanup_legacy_skills' || tool.name === 'sm_restore_legacy_trash') {
+        assert.deepEqual(
+          tool._meta?.ui?.visibility,
+          ['app'],
+          `Default off mode must keep ${tool.name} app-only`
+        );
+      }
+
+      const readonlySet = new Set(['sm_get_state', 'sm_preview_compiled_config', 'sm_preview_skill']);
+      const forcedAppOnly = new Set(['sm_cleanup_legacy_skills', 'sm_restore_legacy_trash']);
+
+      const assertVisibilityMode = async (mode) => {
+        const listRes = await sendReq('tools/list', {});
+        for (const tool of listRes.tools.filter((t) => t.name.startsWith('sm_'))) {
+          let expected = ['app'];
+          if (!forcedAppOnly.has(tool.name)) {
+            if (mode === 'all') expected = ['app', 'model'];
+            else if (mode === 'readonly' && readonlySet.has(tool.name)) expected = ['app', 'model'];
+          }
           assert.deepEqual(
             tool._meta?.ui?.visibility,
-            ['app'],
-            `${tool.name} must be UI-only via visibility: ['app']`
-          );
-        } else {
-          assert.deepEqual(
-            tool._meta?.ui?.visibility,
-            ['app', 'model'],
-            `Tool ${tool.name} must be visible to both app and model`
+            expected,
+            `${tool.name} visibility mismatch in mode=${mode}`
           );
         }
-      }
+      };
 
       const resRead = await sendReq('resources/read', { uri: 'ui://skill-manager/app.html' });
       assert.equal(resRead.contents[0].mimeType, 'text/html;profile=mcp-app');
@@ -196,16 +212,32 @@ describe('MCP stdio server', () => {
       assert.equal(restoreMissing.structuredContent.ok, false);
       assert.equal(restoreMissing.structuredContent.error.code, 'NOT_FOUND');
 
-      // Compatible legacy tool still works and returns ok/revision/state.
-      const legacyCreate = await callTool('sm_create_group', {
-        scope: 'global',
-        name: 'ViaLegacy',
-        skills: ['tidy'],
+      // Dynamic model tool visibility transitions via settings.modelToolVisibility.
+      const toReadonly = await callTool('sm_apply_ops', {
+        ops: [{ op: 'settings.modelToolVisibility', visibility: 'readonly' }],
       });
-      assert.equal(legacyCreate.isError, undefined);
-      assert.equal(legacyCreate.structuredContent.ok, true);
-      assert.ok(legacyCreate.structuredContent.revision >= 4);
-      assert.ok(legacyCreate.structuredContent.state.globalGroups.some((g) => g.name === 'ViaLegacy'));
+      assert.equal(toReadonly.isError, undefined);
+      assert.equal(toReadonly.structuredContent.state.effectiveModelToolVisibility, 'readonly');
+      await assertVisibilityMode('readonly');
+
+      const toAll = await callTool('sm_apply_ops', {
+        ops: [{ op: 'settings.modelToolVisibility', visibility: 'all' }],
+      });
+      assert.equal(toAll.isError, undefined);
+      assert.equal(toAll.structuredContent.state.effectiveModelToolVisibility, 'all');
+      await assertVisibilityMode('all');
+
+      const toOff = await callTool('sm_apply_ops', {
+        ops: [{ op: 'settings.modelToolVisibility', visibility: 'off' }],
+      });
+      assert.equal(toOff.isError, undefined);
+      await assertVisibilityMode('off');
+
+      const badVis = await callTool('sm_apply_ops', {
+        ops: [{ op: 'settings.modelToolVisibility', visibility: 'bogus' }],
+      });
+      assert.equal(badVis.isError, true);
+      assert.equal(badVis.structuredContent.error.code, 'VALIDATION');
 
       const missingProjectErr = await callTool('sm_set_project_git_exclude', {
         projectPath: path.join(env.root, 'nope'),
@@ -214,6 +246,36 @@ describe('MCP stdio server', () => {
       assert.equal(missingProjectErr.isError, true);
       assert.equal(missingProjectErr.structuredContent.ok, false);
       assert.equal(missingProjectErr.structuredContent.error.code, 'PROJECT_MISSING');
+    } finally {
+      client.close();
+      env.cleanup();
+    }
+  });
+
+  it('respects SKILL_MANAGER_MODEL_TOOLS env override on startup', async () => {
+    const env = makeTempEnv();
+    const client = startMcpClient({
+      scriptPath: serverPath,
+      dataDir: env.dataDir,
+      env: {
+        SKILL_MANAGER_HOME_DIR: env.homeDir,
+        SKILL_MANAGER_SOURCE_DIR: env.sourceSkillsDir,
+        SKILL_MANAGER_GEMINI_CONFIG_DIR: env.geminiConfigDir,
+        SKILL_MANAGER_MODEL_TOOLS: 'readonly',
+      },
+    });
+    try {
+      await client.sendReq('initialize', {
+        protocolVersion: '2024-11-05',
+        capabilities: {},
+        clientInfo: { name: 'env-vis-test', version: '1.0.0' },
+      });
+      client.sendNotification('notifications/initialized', {});
+      const listRes = await client.sendReq('tools/list', {});
+      const getStateTool = listRes.tools.find((t) => t.name === 'sm_get_state');
+      const applyTool = listRes.tools.find((t) => t.name === 'sm_apply_ops');
+      assert.deepEqual(getStateTool._meta?.ui?.visibility, ['app', 'model']);
+      assert.deepEqual(applyTool._meta?.ui?.visibility, ['app']);
     } finally {
       client.close();
       env.cleanup();

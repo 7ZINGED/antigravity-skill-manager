@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { MAX_UNDO_SNAPSHOTS } from './constants.mjs';
-import { dedupePreserveOrder, deepClone, isPlainObject, readJsonStrict } from './fs-utils.mjs';
+import { dedupePreserveOrder, deepClone, isPlainObject, readJsonStrict, writeJsonAtomic } from './fs-utils.mjs';
 import { findStateProjectKey } from './state-model.mjs';
 
 export function sanitizeSnapshot(state) {
@@ -56,6 +56,9 @@ export function createUndoManager({ undoDir }) {
       entries.push({ filePath, data: res.data });
     }
     entries.sort((a, b) => {
+      const ra = Number.isInteger(a.data.resultingRevision) ? a.data.resultingRevision : 0;
+      const rb = Number.isInteger(b.data.resultingRevision) ? b.data.resultingRevision : 0;
+      if (rb !== ra) return rb - ra;
       const ta = Date.parse(a.data.createdAt || 0) || 0;
       const tb = Date.parse(b.data.createdAt || 0) || 0;
       return tb - ta;
@@ -63,22 +66,41 @@ export function createUndoManager({ undoDir }) {
     return entries;
   }
 
-  function getUndoAvailable() {
-    const entries = listUndoFiles();
+  function listActiveUndoFiles() {
     const now = Date.now();
-    for (const entry of entries) {
+    return listUndoFiles().filter((entry) => {
       const d = entry.data;
-      if (!d.token || !d.expiresAt || !d.state) continue;
+      if (!d.token || !d.expiresAt || !d.state || !isPlainObject(d.state)) return false;
       const exp = Date.parse(d.expiresAt);
-      if (Number.isFinite(exp) && exp <= now) continue;
-      return {
-        token: d.token,
-        label: typeof d.label === 'string' && d.label ? d.label : '修改配置',
-        expiresAt: d.expiresAt,
-        baseRevision: Number.isInteger(d.baseRevision) ? d.baseRevision : 1,
-      };
-    }
-    return null;
+      return Number.isFinite(exp) && exp > now;
+    });
+  }
+
+  function listUndoHistory() {
+    return listActiveUndoFiles()
+      .slice(0, MAX_UNDO_SNAPSHOTS)
+      .map((entry) => {
+        const d = entry.data;
+        return {
+          token: d.token,
+          label: typeof d.label === 'string' && d.label ? d.label : '修改配置',
+          createdAt: typeof d.createdAt === 'string' ? d.createdAt : '',
+          expiresAt: d.expiresAt,
+          baseRevision: Number.isInteger(d.baseRevision) ? d.baseRevision : 1,
+          resultingRevision: Number.isInteger(d.resultingRevision) ? d.resultingRevision : 1,
+          affectedProjectsCount: Array.isArray(d.affectedProjects) ? d.affectedProjects.length : 0,
+        };
+      });
+  }
+
+  function getUndoAvailable() {
+    return listUndoHistory()[0] || null;
+  }
+
+  function reanchorSnapshotRevision(fileEntry, newRevision) {
+    if (!fileEntry || !isPlainObject(fileEntry.data)) return;
+    fileEntry.data.resultingRevision = newRevision;
+    writeJsonAtomic(fileEntry.filePath, fileEntry.data, { mode: 0o600 });
   }
 
   function pruneUndoFiles() {
@@ -108,7 +130,10 @@ export function createUndoManager({ undoDir }) {
 
   return {
     listUndoFiles,
+    listActiveUndoFiles,
+    listUndoHistory,
     getUndoAvailable,
+    reanchorSnapshotRevision,
     pruneUndoFiles,
     sanitizeSnapshot,
     computeUndoAffectedProjectKeys,

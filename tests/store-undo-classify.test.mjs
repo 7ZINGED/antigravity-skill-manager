@@ -93,6 +93,80 @@ describe('undo snapshots', () => {
       env.cleanup();
     }
   });
+
+  it('supports true multi-step sequential undo and allowJump rollback with stack re-anchoring', () => {
+    const env = makeTempEnv();
+    try {
+      const store = makeStore(env);
+      const init = store.getState();
+      const baseBudget = init.tokenBudget;
+      const s1 = store.applyOps({
+        expectedRevision: 1,
+        label: 'step 1',
+        ops: [{ op: 'settings.tokenBudget', tokenBudget: 12000 }],
+      });
+      const s2 = store.applyOps({
+        expectedRevision: s1.revision,
+        label: 'step 2',
+        ops: [{ op: 'settings.tokenBudget', tokenBudget: 15000 }],
+      });
+      const s3 = store.applyOps({
+        expectedRevision: s2.revision,
+        label: 'step 3',
+        ops: [{ op: 'settings.tokenBudget', tokenBudget: 20000 }],
+      });
+      assert.equal(s3.state.undoHistory.length, 3);
+      assert.equal(s3.state.undoHistory[0].token, s3.undo.token);
+      assert.equal(s3.state.undoHistory[1].token, s2.undo.token);
+      assert.equal(s3.state.undoHistory[2].token, s1.undo.token);
+
+      // Step-by-step rollback through all 3 snapshots.
+      const u3 = store.undo({ token: s3.undo.token, expectedRevision: s3.revision });
+      assert.equal(u3.state.tokenBudget, 15000);
+      assert.equal(u3.undoHistory.length, 2);
+      assert.equal(u3.undo.token, s2.undo.token);
+
+      const u2 = store.undo({ token: s2.undo.token, expectedRevision: u3.revision });
+      assert.equal(u2.state.tokenBudget, 12000);
+      assert.equal(u2.undoHistory.length, 1);
+      assert.equal(u2.undo.token, s1.undo.token);
+
+      const u1 = store.undo({ token: s1.undo.token, expectedRevision: u2.revision });
+      assert.equal(u1.state.tokenBudget, baseBudget);
+      assert.equal(u1.undoHistory.length, 0);
+      assert.equal(u1.undo, null);
+
+      // Jump rollback discards intermediate snapshots and re-anchors earlier ones.
+      const j1 = store.applyOps({
+        expectedRevision: u1.revision,
+        label: 'jump 1',
+        ops: [{ op: 'settings.tokenBudget', tokenBudget: 11000 }],
+      });
+      const j2 = store.applyOps({
+        expectedRevision: j1.revision,
+        label: 'jump 2',
+        ops: [{ op: 'settings.tokenBudget', tokenBudget: 14000 }],
+      });
+      const j3 = store.applyOps({
+        expectedRevision: j2.revision,
+        label: 'jump 3',
+        ops: [{ op: 'settings.tokenBudget', tokenBudget: 19000 }],
+      });
+      expectStoreError(
+        () => store.undo({ token: j2.undo.token, expectedRevision: j3.revision - 1, allowJump: true }),
+        'UNDO_CONFLICT'
+      );
+      const jumped = store.undo({ token: j2.undo.token, expectedRevision: j3.revision, allowJump: true });
+      assert.equal(jumped.state.tokenBudget, 11000);
+      assert.equal(jumped.undoHistory.length, 1);
+      assert.equal(jumped.undo.token, j1.undo.token);
+      const afterJump = store.undo({ token: j1.undo.token, expectedRevision: jumped.revision });
+      assert.equal(afterJump.state.tokenBudget, baseBudget);
+      assert.equal(afterJump.undoHistory.length, 0);
+    } finally {
+      env.cleanup();
+    }
+  });
 });
 
 describe('autoClassify and previewSkill', () => {

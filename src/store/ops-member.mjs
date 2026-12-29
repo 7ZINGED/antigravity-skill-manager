@@ -1,3 +1,4 @@
+import { VALID_MODEL_TOOL_VISIBILITIES } from './constants.mjs';
 import {
   StoreError,
   arraysEqual,
@@ -201,6 +202,19 @@ export function applyMemberOrToggleOp(state, op, ctx, sourceCtx, now) {
       if (state.tokenBudget === clean) return true;
       state.tokenBudget = clean;
       ctx.defaultLabel = '更新 Token 预算';
+      return true;
+    }
+
+    case 'settings.modelToolVisibility': {
+      if (typeof op.visibility !== 'string' || !VALID_MODEL_TOOL_VISIBILITIES.includes(op.visibility)) {
+        throw new StoreError(
+          'VALIDATION',
+          `visibility 必须为 ${VALID_MODEL_TOOL_VISIBILITIES.join(' / ')}: ${String(op.visibility)}`
+        );
+      }
+      if (state.modelToolVisibility === op.visibility) return true;
+      state.modelToolVisibility = op.visibility;
+      ctx.defaultLabel = '更新 AI 工具可见性';
       return true;
     }
 

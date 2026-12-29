@@ -19,6 +19,14 @@ const APP_ONLY_META = { ui: { visibility: ['app'] } };
 const BOTH_META = { ui: { visibility: ['app', 'model'] } };
 const PREVIEW_TEXT_LIMIT = 4096;
 
+function metaForTier(tier, visibilityMode) {
+  if (tier === 'app-only') return APP_ONLY_META;
+  if (tier === 'readonly') {
+    return visibilityMode === 'readonly' || visibilityMode === 'all' ? BOTH_META : APP_ONLY_META;
+  }
+  return visibilityMode === 'all' ? BOTH_META : APP_ONLY_META;
+}
+
 function parseDataDirArg(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -34,11 +42,26 @@ function parseDataDirArg(argv) {
 
 const dataDir = parseDataDirArg(process.argv.slice(2));
 const store = createSkillManagerStore({ dataDir });
+let appliedVisibility = store.getModelToolVisibility();
+const managedTools = [];
 
 const server = new McpServer({
   name: 'skill-manager',
   version: '1.0.0',
 });
+
+function syncToolVisibilities(nextMode) {
+  if (nextMode !== 'off' && nextMode !== 'readonly' && nextMode !== 'all') return;
+  if (nextMode === appliedVisibility) return;
+  appliedVisibility = nextMode;
+  for (const item of managedTools) {
+    const desired = metaForTier(item.tier, nextMode);
+    if (desired !== item.currentMeta) {
+      item.currentMeta = desired;
+      item.handle.update({ _meta: desired });
+    }
+  }
+}
 
 let appHtmlCache = null;
 
@@ -119,7 +142,14 @@ function summarizeState(state, { includeSkillNames = false } = {}) {
     mode: state?.mode,
     recovery: state?.recovery ?? null,
     tokenBudget: state?.tokenBudget,
+    modelToolVisibility: state?.modelToolVisibility,
+    effectiveModelToolVisibility: state?.effectiveModelToolVisibility,
     undoAvailable: state?.undoAvailable ?? null,
+    undoCount: Array.isArray(state?.undoHistory)
+      ? state.undoHistory.length
+      : state?.undoAvailable
+        ? 1
+        : 0,
     sourceStatus: state?.sourceStatus,
     globalEnabledGroupIds: state?.globalEnabledGroupIds,
     globalGroups: (state?.globalGroups || []).map((g) => ({
@@ -254,18 +284,22 @@ function buildErrorPayload(err) {
   return { ok: false, error };
 }
 
-function registerManagedTool(name, title, description, inputSchema, handler, meta = BOTH_META) {
-  server.registerTool(
+function registerManagedTool(name, title, description, inputSchema, handler, tier = 'write') {
+  const initialMeta = metaForTier(tier, appliedVisibility);
+  const handle = server.registerTool(
     name,
     {
       title,
       description,
       inputSchema,
-      _meta: meta,
+      _meta: initialMeta,
     },
     async (args = {}) => {
       try {
         const result = await handler(args);
+        const nextVis =
+          result?.effectiveModelToolVisibility || result?.state?.effectiveModelToolVisibility;
+        if (nextVis) syncToolVisibilities(nextVis);
         return {
           content: [{ type: 'text', text: formatModelSummary(name, result) }],
           structuredContent: result,
@@ -280,6 +314,7 @@ function registerManagedTool(name, title, description, inputSchema, handler, met
       }
     }
   );
+  managedTools.push({ handle, tier, currentMeta: initialMeta });
 }
 
 // --- v2 contract tools ---
@@ -291,13 +326,14 @@ registerManagedTool(
   {
     refresh: z.boolean().optional(),
   },
-  (args) => store.getStateAsync({ refresh: Boolean(args.refresh) })
+  (args) => store.getStateAsync({ refresh: Boolean(args.refresh) }),
+  'readonly'
 );
 
 registerManagedTool(
   'sm_apply_ops',
   '批量应用事务操作',
-  '支持 member.set/member.bulk/globalGroup.toggle/globalGroup.reorder/projectGroup.toggle/group.create/group.update/group.delete/group.duplicate/group.merge/settings.tokenBudget，可选 dryRun 预览与 requestId 幂等',
+  '支持 member.set/member.bulk/globalGroup.toggle/globalGroup.reorder/projectGroup.toggle/group.create/group.update/group.delete/group.duplicate/group.merge/settings.tokenBudget/settings.modelToolVisibility，可选 dryRun 预览与 requestId 幂等',
   {
     requestId: z.string().optional(),
     expectedRevision: z.number().optional(),
@@ -305,18 +341,21 @@ registerManagedTool(
     label: z.string().optional(),
     ops: z.array(z.any()),
   },
-  (args) => store.applyOps(args)
+  (args) => store.applyOps(args),
+  'write'
 );
 
 registerManagedTool(
   'sm_undo',
-  '撤销最近事务',
-  '按撤销令牌与 expectedRevision 恢复事务前快照并重编受影响配置',
+  '撤销事务快照',
+  '按撤销令牌与 expectedRevision 回滚最近一步或指定快照（allowJump=true 时连同后续中间快照一并弹出）',
   {
     token: z.string().optional(),
     expectedRevision: z.number().optional(),
+    allowJump: z.boolean().optional(),
   },
-  (args) => store.undo(args)
+  (args) => store.undo(args),
+  'write'
 );
 
 registerManagedTool(
@@ -334,7 +373,8 @@ registerManagedTool(
       )
       .optional(),
   },
-  (args) => store.autoClassifyUngrouped(args)
+  (args) => store.autoClassifyUngrouped(args),
+  'write'
 );
 
 registerManagedTool(
@@ -345,7 +385,7 @@ registerManagedTool(
     names: z.array(z.string()),
   },
   (args) => store.cleanupLegacySkills(args),
-  APP_ONLY_META
+  'app-only'
 );
 
 registerManagedTool(
@@ -356,7 +396,7 @@ registerManagedTool(
     id: z.string().min(1),
   },
   (args) => store.restoreLegacyTrash(args),
-  APP_ONLY_META
+  'app-only'
 );
 
 registerManagedTool(
@@ -367,7 +407,8 @@ registerManagedTool(
     scope: z.enum(['global', 'project']),
     projectPath: z.string().optional(),
   },
-  (args) => store.previewCompiledConfig(args)
+  (args) => store.previewCompiledConfig(args),
+  'readonly'
 );
 
 registerManagedTool(
@@ -378,64 +419,11 @@ registerManagedTool(
     name: z.string().min(1),
     maxChars: z.number().optional(),
   },
-  (args) => store.previewSkill(args)
+  (args) => store.previewSkill(args),
+  'readonly'
 );
 
-// --- backward-compatible tools ---
-
-registerManagedTool(
-  'sm_create_group',
-  '新建分组',
-  '新建全局虚拟分组或项目专属虚拟分组',
-  {
-    scope: z.enum(['global', 'project']),
-    projectPath: z.string().optional(),
-    name: z.string().min(1),
-    description: z.string().optional(),
-    color: z.string().optional(),
-    skills: z.array(z.string()).optional(),
-  },
-  (args) => store.createGroup(args)
-);
-
-registerManagedTool(
-  'sm_update_group',
-  '更新分组',
-  '更新分组名称、描述、标识色或成员列表',
-  {
-    scope: z.enum(['global', 'project']),
-    projectPath: z.string().optional(),
-    groupId: z.string().min(1),
-    name: z.string().optional(),
-    description: z.string().optional(),
-    color: z.string().optional(),
-    skills: z.array(z.string()).optional(),
-  },
-  (args) => store.updateGroup(args)
-);
-
-registerManagedTool(
-  'sm_delete_group',
-  '删除分组',
-  '删除全局或项目专属虚拟分组（不删除源目录文件）',
-  {
-    scope: z.enum(['global', 'project']),
-    projectPath: z.string().optional(),
-    groupId: z.string().min(1),
-  },
-  (args) => store.deleteGroup(args)
-);
-
-registerManagedTool(
-  'sm_toggle_global_group',
-  '开关全局分组',
-  '开启或关闭全局虚拟分组并更新 ~/.gemini/config/skills.json',
-  {
-    groupId: z.string().min(1),
-    enabled: z.boolean(),
-  },
-  (args) => store.toggleGlobalGroup(args)
-);
+// --- project lifecycle tools (not covered by sm_apply_ops) ---
 
 registerManagedTool(
   'sm_add_project',
@@ -445,7 +433,8 @@ registerManagedTool(
     path: z.string().min(1),
     name: z.string().optional(),
   },
-  (args) => store.addProject(args)
+  (args) => store.addProject(args),
+  'write'
 );
 
 registerManagedTool(
@@ -456,20 +445,8 @@ registerManagedTool(
     path: z.string().min(1),
     removeSkillsJson: z.boolean().optional(),
   },
-  (args) => store.removeProject(args)
-);
-
-registerManagedTool(
-  'sm_toggle_project_group',
-  '开关项目分组',
-  '在指定项目上开启或关闭全局叠加分组或专属分组',
-  {
-    projectPath: z.string().min(1),
-    groupType: z.enum(['global', 'exclusive']),
-    groupId: z.string().min(1),
-    enabled: z.boolean(),
-  },
-  (args) => store.toggleProjectGroup(args)
+  (args) => store.removeProject(args),
+  'write'
 );
 
 registerManagedTool(
@@ -480,7 +457,8 @@ registerManagedTool(
     projectPath: z.string().min(1),
     gitExclude: z.boolean(),
   },
-  (args) => store.setProjectGitExclude(args)
+  (args) => store.setProjectGitExclude(args),
+  'write'
 );
 
 const transport = new StdioServerTransport();

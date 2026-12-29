@@ -257,6 +257,30 @@ export function createFormHandlers(runtime, workflows) {
       return;
     }
 
+    if (kind === 'model-tools') {
+      const checked = findLayerControl(form, 'input[name="model-tools-vis"]:checked');
+      const visibility = checked?.value || entry.visibility || 'off';
+      entry.busy = true;
+      entry.error = '';
+      scheduleRender('overlay');
+      const labelMap = { off: '仅面板', readonly: '只读查询', all: '完整读写' };
+      const res = await submitOpsImmediate(
+        'settings-model-tool-visibility',
+        [{ op: 'settings.modelToolVisibility', visibility }],
+        `设置 AI 工具可见性为「${labelMap[visibility] || visibility}」`,
+        {
+          successMsg: `已保存 AI 工具可见性：${labelMap[visibility] || visibility}`,
+          onError: (err, msg) => {
+            entry.error = msg;
+          },
+        },
+      );
+      entry.busy = false;
+      if (res) overlays.removeById(entry.instanceId);
+      else scheduleRender('overlay');
+      return;
+    }
+
     if (kind === 'add-project') {
       const path = String(findLayerControl(form, '[data-field="project-path"]')?.value ?? '').trim();
       const name = String(findLayerControl(form, '[data-field="project-name"]')?.value ?? '').trim();

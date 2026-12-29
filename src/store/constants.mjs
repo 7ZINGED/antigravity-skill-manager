@@ -27,6 +27,8 @@ export const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 export const ID_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 export const DEFAULT_TOKEN_BUDGET = 10000;
+export const VALID_MODEL_TOOL_VISIBILITIES = Object.freeze(['off', 'readonly', 'all']);
+export const DEFAULT_MODEL_TOOL_VISIBILITY = 'off';
 export const UNDO_TTL_MS = 24 * 60 * 60 * 1000;
 export const TRASH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_UNDO_SNAPSHOTS = 10;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fsPathToFileUri, getPreviewActionFlags } from '../src/ui/state.mjs';
+import { fsPathToFileUri, getPreviewActionFlags, normalizeStateData } from '../src/ui/state.mjs';
 import { createApi } from '../src/ui/api.mjs';
 import { logoSvg } from '../src/ui/logo.mjs';
 import { createSwitchDom } from '../src/ui/dom.mjs';
@@ -273,5 +273,26 @@ describe('P2 MCP App host integration helpers', () => {
     ]) {
       assert.match(css, new RegExp(`var\\(${token},\\s*[^)]+\\)`), `missing host variable fallback for ${token}`);
     }
+  });
+
+  it('normalizes undoHistory fallback and modelToolVisibility defaults', () => {
+    const fallback = normalizeStateData({
+      undoAvailable: { token: 't1', label: 'last' },
+    });
+    assert.equal(fallback.modelToolVisibility, 'off');
+    assert.equal(fallback.effectiveModelToolVisibility, 'off');
+    assert.equal(fallback.undoHistory.length, 1);
+    assert.equal(fallback.undoHistory[0].token, 't1');
+
+    const explicit = normalizeStateData({
+      modelToolVisibility: 'readonly',
+      effectiveModelToolVisibility: 'all',
+      modelToolVisibilityEnvOverride: 'all',
+      undoHistory: [{ token: 't2' }, { token: 't1' }],
+    });
+    assert.equal(explicit.modelToolVisibility, 'readonly');
+    assert.equal(explicit.effectiveModelToolVisibility, 'all');
+    assert.equal(explicit.modelToolVisibilityEnvOverride, 'all');
+    assert.equal(explicit.undoHistory.length, 2);
   });
 });

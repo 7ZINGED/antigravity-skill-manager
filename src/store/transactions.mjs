@@ -283,10 +283,22 @@ export function createTransactionRunner({
           );
         }
       }
-      if (meta.resultingRevision !== state.revision) {
+      const active = undoMgr.listActiveUndoFiles();
+      const targetIdx = active.findIndex((f) => f.filePath === target.filePath);
+      const allowJump = Boolean(args.allowJump);
+      const stackHeadMatches = active.length > 0 && active[0].data.resultingRevision === state.revision;
+      if (!allowJump) {
+        if (meta.resultingRevision !== state.revision) {
+          throw new StoreError(
+            'UNDO_CONFLICT',
+            `撤销冲突：快照之后状态已变更（当前版本 ${state.revision}）`,
+            { currentRevision: state.revision, retryable: true }
+          );
+        }
+      } else if (!stackHeadMatches || targetIdx < 0) {
         throw new StoreError(
           'UNDO_CONFLICT',
-          `撤销冲突：快照之后状态已变更（当前版本 ${state.revision}）`,
+          `撤销冲突：撤销栈已与当前版本失步（当前版本 ${state.revision}）`,
           { currentRevision: state.revision, retryable: true }
         );
       }
@@ -311,16 +323,25 @@ export function createTransactionRunner({
         if (rKey) ctx.markProjectCompile(rKey);
       }
       commitCompiledState(restored, ctx, { undoMeta: null });
-      try {
-        fs.unlinkSync(target.filePath);
-      } catch {
-        // ignore
+      const popped = targetIdx >= 0 ? active.slice(0, targetIdx + 1) : [target];
+      for (const entry of popped) {
+        try {
+          fs.unlinkSync(entry.filePath);
+        } catch {
+          // ignore
+        }
       }
+      const nextTop = targetIdx >= 0 ? active[targetIdx + 1] : null;
+      if (nextTop) {
+        undoMgr.reanchorSnapshotRevision(nextTop, restored.revision);
+      }
+      const undoHistory = undoMgr.listUndoHistory();
       return {
         ok: true,
         revision: restored.revision,
         restoredLabel: typeof meta.label === 'string' && meta.label ? meta.label : '撤销操作',
-        undo: undoMgr.getUndoAvailable(),
+        undo: undoHistory[0] || null,
+        undoHistory,
         state: buildResponseFromState(restored),
       };
     } finally {
