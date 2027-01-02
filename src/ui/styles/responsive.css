@@ -15,16 +15,18 @@
 
   .sm-header-tools {
     width: 100%;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     justify-content: flex-start;
-    overflow-x: auto;
-    padding-bottom: 1px;
+    gap: 5px;
+    overflow-x: visible;
+    padding-bottom: 0;
   }
 
   .sm-budget {
-    min-width: 156px;
-    width: 156px;
-    flex: 0 0 156px;
+    min-width: 140px;
+    width: auto;
+    flex: 1 1 150px;
+    max-width: 100%;
   }
 
   .sm-tab-hint {

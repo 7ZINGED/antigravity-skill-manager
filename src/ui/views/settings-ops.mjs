@@ -223,7 +223,7 @@ export function renderSettingsAboutSection(ctx) {
         <div class="sm-mini-stat"><span>落后提交</span><strong>${info.behindCount || 0}</strong></div>
         <div class="sm-mini-stat"><span>领先提交</span><strong>${info.aheadCount || 0}</strong></div>
       </div>
-      <div class="sm-path-text" title="${esc(info.pluginDir || '')}">目录：${esc(info.pluginDir || '')} · 分支：${esc(info.branch || '')} → ${esc(info.upstream || '')} · 检查于 ${esc(formatDate(info.checkedAt))}</div>
+      <div class="sm-path-text" title="${esc(info.pluginDir || '')}">目录：${esc(info.pluginDir || '')} · 分支：${esc(info.branch || '')} → ${esc(info.upstream || '')} · <span class="sm-nowrap">检查于 ${esc(formatDate(info.checkedAt))}</span></div>
     `;
     const commitListHtml = commits.length
       ? `<div class="sm-subsection-label">待更新提交（最近 ${commits.length} 条）</div><ul class="sm-compact-list">${commits.map((c) => `<li><code>${esc(c.sha)}</code> ${esc(c.subject)}</li>`).join('')}</ul>`

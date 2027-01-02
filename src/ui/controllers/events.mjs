@@ -56,11 +56,13 @@ export function bindAppEvents(runtime, { handleFormSubmit, handleSwitchChange, h
     if (field === 'settings-budget-value') {
       ui.settingsDraft.tokenBudget = el.value;
       ui.settingsDraft.dirtyBudget = true;
+      settingsActions.syncBudgetDirtyDom(rootEl);
       return;
     }
     if (field === 'settings-warn-percent') {
       ui.settingsDraft.budgetWarnPercent = el.value;
       ui.settingsDraft.dirtyBudget = true;
+      settingsActions.syncBudgetDirtyDom(rootEl);
       return;
     }
     const entry = overlays.fromEvent(event);

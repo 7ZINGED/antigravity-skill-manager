@@ -89,6 +89,10 @@ button {
   min-width: 0;
 }
 
+.sm-nowrap {
+  white-space: nowrap;
+}
+
 .sm-btn {
   appearance: none;
   display: inline-flex;

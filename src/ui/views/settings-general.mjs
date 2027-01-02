@@ -6,9 +6,10 @@ import {
   getBudgetToneClass,
   getBudgetWarnPercent,
   getDefaultProjectGitExclude,
+  getSettingsDirtyFlags,
   getTokenBudget,
 } from '../state.mjs';
-import { controlSwitchHtml } from './common.mjs';
+import { badgeHtml, controlSwitchHtml } from './common.mjs';
 
 const MODEL_TOOL_OPTIONS = [
   {
@@ -56,6 +57,7 @@ export function renderSettingsGeneralSection(ctx) {
   const draftVis = draft.modelToolVisibility || savedVis;
   const envOverride = data.modelToolVisibilityEnvOverride;
   const mtDisabled = ctx.readonly || Boolean(busy.modelTools);
+  const dirtyFlags = ctx.readonly ? { budget: false, modelTools: false } : getSettingsDirtyFlags(draft, data);
 
   return `
     <div class="sm-settings-stack" data-settings-section="general">
@@ -70,6 +72,7 @@ export function renderSettingsGeneralSection(ctx) {
             <h3>全局 Token 预算与预警阈值</h3>
             <span class="sm-hint-text">仅用于顶栏进度条与项目瀑布风险提示，不会阻止开启任何 Skill。</span>
           </div>
+          <span data-region="settings-budget-dirty" ${dirtyFlags.budget ? '' : 'hidden'}>${badgeHtml('未保存修改', 'warn')}</span>
         </div>
 
         <div class="sm-settings-meter">
@@ -118,7 +121,10 @@ export function renderSettingsGeneralSection(ctx) {
         <div class="sm-inline-alert is-danger" data-region="settings-budget-error" ${errors.budget ? '' : 'hidden'}>${esc(errors.budget || '')}</div>
         <div class="sm-settings-form-foot">
           <span class="sm-hint-text">${ctx.readonly ? '只读恢复模式下已禁用写入' : '修改后点击保存，单次事务提交'}</span>
-          <button type="submit" class="sm-btn sm primary" data-fid="settings-budget-save" ${budgetDisabled ? 'disabled' : ''}>${busy.budget ? '保存中…' : '保存预算设置'}</button>
+          <div class="sm-action-row">
+            <button type="button" class="sm-btn sm ghost" data-action="settings-reset-budget" data-fid="settings-budget-reset" ${dirtyFlags.budget ? '' : 'hidden'} ${budgetDisabled ? 'disabled' : ''}>还原</button>
+            <button type="submit" class="sm-btn sm primary" data-fid="settings-budget-save" ${budgetDisabled ? 'disabled' : ''}>${busy.budget ? '保存中…' : '保存预算设置'}</button>
+          </div>
         </div>
       </form>
 
@@ -128,6 +134,7 @@ export function renderSettingsGeneralSection(ctx) {
             <h3>AI 对话工具可见性</h3>
             <span class="sm-hint-text">控制向 AI 对话上下文暴露哪些 MCP 工具（默认仅面板，减少上下文占用）。</span>
           </div>
+          <span data-region="settings-mt-dirty" ${dirtyFlags.modelTools ? '' : 'hidden'}>${badgeHtml('未保存修改', 'warn')}</span>
         </div>
 
         ${envOverride ? `<div class="sm-inline-alert is-warn">当前环境变量 <code>SKILL_MANAGER_MODEL_TOOLS=${esc(envOverride)}</code> 正在覆盖已保存设置（已保存：<strong>${esc(VISIBILITY_NAMES[savedVis] || savedVis)}</strong>，当前生效：<strong>${esc(VISIBILITY_NAMES[effectiveVis] || effectiveVis)}</strong>）。移除该环境变量并重启 MCP 后，下方保存的值才会生效。</div>` : ''}
@@ -148,7 +155,10 @@ export function renderSettingsGeneralSection(ctx) {
         <div class="sm-inline-alert is-danger" data-region="settings-mt-error" ${errors.modelTools ? '' : 'hidden'}>${esc(errors.modelTools || '')}</div>
         <div class="sm-settings-form-foot">
           <span class="sm-hint-text">${ctx.readonly ? '只读恢复模式下已禁用写入' : `已保存：${VISIBILITY_NAMES[savedVis] || savedVis} · 生效：${VISIBILITY_NAMES[effectiveVis] || effectiveVis}`}</span>
-          <button type="submit" class="sm-btn sm primary" data-fid="settings-mt-save" ${mtDisabled ? 'disabled' : ''}>${busy.modelTools ? '保存中…' : '保存可见性'}</button>
+          <div class="sm-action-row">
+            <button type="button" class="sm-btn sm ghost" data-action="settings-reset-model-tools" data-fid="settings-mt-reset" ${dirtyFlags.modelTools ? '' : 'hidden'} ${mtDisabled ? 'disabled' : ''}>还原</button>
+            <button type="submit" class="sm-btn sm primary" data-fid="settings-mt-save" ${mtDisabled ? 'disabled' : ''}>${busy.modelTools ? '保存中…' : '保存可见性'}</button>
+          </div>
         </div>
       </form>
     </div>

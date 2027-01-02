@@ -127,6 +127,23 @@ export function syncSettingsDraft(draft, data, force = false) {
   }
 }
 
+export function getSettingsDirtyFlags(draft, data) {
+  if (!draft || !data) return { budget: false, modelTools: false, any: false };
+  const budget =
+    Boolean(draft.dirtyBudget) &&
+    (String(draft.tokenBudget ?? '').trim() !== String(getTokenBudget(data)) ||
+      String(draft.budgetWarnPercent ?? '').trim() !== String(getBudgetWarnPercent(data)));
+  const modelTools =
+    Boolean(draft.dirtyModelTools) &&
+    (draft.modelToolVisibility || 'off') !== (data.modelToolVisibility || 'off');
+  return { budget, modelTools, any: budget || modelTools };
+}
+
+export function isSettingsDraftDirty(ui) {
+  if (!ui || ui.view !== 'settings' || isReadonlyState(ui.data)) return false;
+  return getSettingsDirtyFlags(ui.settingsDraft, ui.data).any;
+}
+
 export function pathKey(input) {
   let raw = '';
   if (typeof input === 'string') raw = input;

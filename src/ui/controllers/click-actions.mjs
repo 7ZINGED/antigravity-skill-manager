@@ -54,17 +54,24 @@ export function createClickHandler(runtime, workflows, modals, settingsActions) 
         break;
       case 'switch-tab':
         if (VALID_TABS.has(actionEl.dataset.tab)) {
-          ui.view = 'manage';
-          ui.tab = actionEl.dataset.tab;
-          scheduleRender('header', 'alert', 'tabs', 'main', 'batch');
+          const nextTab = actionEl.dataset.tab;
+          settingsActions.confirmLeaveSettings(() => {
+            ui.view = 'manage';
+            ui.tab = nextTab;
+            scheduleRender('header', 'alert', 'tabs', 'main', 'batch');
+          });
         }
         break;
-      case 'goto-library-filter':
-        ui.view = 'manage';
-        ui.tab = 'library';
-        ui.libFilter = actionEl.dataset.filter || 'ungrouped';
-        scheduleRender('header', 'alert', 'tabs', 'main', 'batch');
+      case 'goto-library-filter': {
+        const nextFilter = actionEl.dataset.filter || 'ungrouped';
+        settingsActions.confirmLeaveSettings(() => {
+          ui.view = 'manage';
+          ui.tab = 'library';
+          ui.libFilter = nextFilter;
+          scheduleRender('header', 'alert', 'tabs', 'main', 'batch');
+        });
         break;
+      }
       case 'open-settings':
         settingsActions.openSettings(actionEl.dataset.section || 'general');
         break;
@@ -84,6 +91,7 @@ export function createClickHandler(runtime, workflows, modals, settingsActions) 
             input.value = nextVal;
             input.focus();
           }
+          settingsActions.syncBudgetDirtyDom(rootEl);
         }
         break;
       }
@@ -97,9 +105,16 @@ export function createClickHandler(runtime, workflows, modals, settingsActions) 
             input.value = nextVal;
             input.focus();
           }
+          settingsActions.syncBudgetDirtyDom(rootEl);
         }
         break;
       }
+      case 'settings-reset-budget':
+        settingsActions.resetBudgetDraft();
+        break;
+      case 'settings-reset-model-tools':
+        settingsActions.resetModelToolsDraft();
+        break;
       case 'close-overlay':
         if (entry) removeOverlayById(entry.instanceId);
         else closeTopOverlay();

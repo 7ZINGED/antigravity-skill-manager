@@ -729,6 +729,7 @@
 }
 
 .sm-inline-alert {
+  display: block;
   padding: 8px 10px;
   border-radius: var(--sm-radius-sm);
   font-size: 12px;
@@ -736,9 +737,10 @@
   color: var(--sm-fg);
   border: 1px solid var(--sm-border);
   background: var(--sm-bg-sub);
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+}
+
+.sm-inline-alert > * + * {
+  margin-top: 5px;
 }
 
 .sm-inline-alert.is-warn {
@@ -780,7 +782,8 @@
 }
 
 .sm-compact-list code {
-  word-break: break-all;
+  overflow-wrap: anywhere;
+  word-break: normal;
 }
 
 @media (max-width: 1100px) {

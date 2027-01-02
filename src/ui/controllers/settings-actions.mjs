@@ -3,7 +3,9 @@ import {
   MIN_BUDGET_WARN_PERCENT,
   VALID_SETTINGS_SECTIONS,
   getBudgetWarnPercent,
+  getSettingsDirtyFlags,
   getTokenBudget,
+  isSettingsDraftDirty,
   syncSettingsDraft,
 } from '../state.mjs';
 
@@ -20,6 +22,64 @@ export function createSettingsActions(runtime) {
   const { show: showToast } = toast;
   const { submitOps } = mutations;
 
+  function resetAllDrafts() {
+    ui.settingsErrors = {};
+    if (ui.settingsDraft) {
+      ui.settingsDraft.dirtyBudget = false;
+      ui.settingsDraft.dirtyModelTools = false;
+      syncSettingsDraft(ui.settingsDraft, ui.data, true);
+    }
+  }
+
+  function resetBudgetDraft() {
+    ui.settingsErrors.budget = '';
+    if (ui.settingsDraft && ui.data) {
+      ui.settingsDraft.tokenBudget = String(getTokenBudget(ui.data));
+      ui.settingsDraft.budgetWarnPercent = String(getBudgetWarnPercent(ui.data));
+      ui.settingsDraft.dirtyBudget = false;
+    }
+    scheduleRender('main');
+  }
+
+  function resetModelToolsDraft() {
+    ui.settingsErrors.modelTools = '';
+    if (ui.settingsDraft && ui.data) {
+      ui.settingsDraft.modelToolVisibility = ui.data.modelToolVisibility || 'off';
+      ui.settingsDraft.dirtyModelTools = false;
+    }
+    scheduleRender('main');
+  }
+
+  function syncBudgetDirtyDom(rootEl) {
+    if (!rootEl) return;
+    const dirty = !isReadonly() && getSettingsDirtyFlags(ui.settingsDraft, ui.data).budget;
+    const badge = rootEl.querySelector?.('[data-region="settings-budget-dirty"]');
+    const resetBtn = rootEl.querySelector?.('[data-action="settings-reset-budget"]');
+    if (badge) badge.hidden = !dirty;
+    if (resetBtn) resetBtn.hidden = !dirty;
+  }
+
+  function guardNavigation(proceed) {
+    if (typeof proceed !== 'function') return;
+    if (!isSettingsDraftDirty(ui)) {
+      proceed();
+      return;
+    }
+    overlays.push({
+      type: 'confirm',
+      title: '放弃未保存的设置修改？',
+      lines: ['当前设置页有尚未保存的修改。离开或切换后这些草稿将被还原。'],
+      confirmLabel: '放弃并继续',
+      danger: true,
+      busy: false,
+      onConfirm: () => {
+        resetAllDrafts();
+        proceed();
+        return true;
+      },
+    });
+  }
+
   function openSettings(section = 'general') {
     ui.view = 'settings';
     ui.settingsSection = VALID_SETTINGS_SECTIONS.has(section) ? section : 'general';
@@ -29,19 +89,26 @@ export function createSettingsActions(runtime) {
   }
 
   function closeSettings() {
-    ui.view = 'manage';
-    ui.settingsErrors = {};
-    if (ui.settingsDraft) {
-      ui.settingsDraft.dirtyBudget = false;
-      ui.settingsDraft.dirtyModelTools = false;
-    }
-    scheduleDataRender();
+    guardNavigation(() => {
+      ui.view = 'manage';
+      resetAllDrafts();
+      scheduleDataRender();
+    });
   }
 
   function switchSection(section) {
-    if (!VALID_SETTINGS_SECTIONS.has(section)) return;
-    ui.settingsSection = section;
-    scheduleRender('main');
+    if (!VALID_SETTINGS_SECTIONS.has(section) || section === ui.settingsSection) return;
+    guardNavigation(() => {
+      ui.settingsSection = section;
+      scheduleRender('main');
+    });
+  }
+
+  function confirmLeaveSettings(proceed) {
+    guardNavigation(() => {
+      resetAllDrafts();
+      proceed();
+    });
   }
 
   async function handleBudgetSubmit(form) {
@@ -229,6 +296,10 @@ export function createSettingsActions(runtime) {
     openSettings,
     closeSettings,
     switchSection,
+    confirmLeaveSettings,
+    resetBudgetDraft,
+    resetModelToolsDraft,
+    syncBudgetDirtyDom,
     handleSettingsFormSubmit,
     handleToggleDefaultGitExclude,
     checkUpdate,

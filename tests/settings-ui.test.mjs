@@ -1,17 +1,27 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   collectBypassEntries,
   getBudgetToneClass,
   getBudgetWarnPercent,
   getDefaultProjectGitExclude,
   getSettingsAttentionCount,
+  getSettingsDirtyFlags,
+  isSettingsDraftDirty,
   normalizeStateData,
   syncSettingsDraft,
 } from '../src/ui/state.mjs';
 import { renderHeader } from '../src/ui/views/header.mjs';
 import { renderAlerts } from '../src/ui/views/alerts.mjs';
 import { renderSettingsView } from '../src/ui/views/settings.mjs';
+import { createSettingsActions } from '../src/ui/controllers/settings-actions.mjs';
+import { bindAppEvents } from '../src/ui/controllers/events.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, '..');
 
 function makeRegionEl() {
   let html = '';
@@ -227,5 +237,121 @@ describe('UI settings state helpers and views', () => {
       assert.match(regions['settings-content'].innerHTML, /data-action="settings-check-update"/);
       assert.match(regions['settings-content'].innerHTML, /disabled/);
     });
+  });
+
+  it('guards unsaved settings drafts, supports reset, and blocks IME Escape', () => {
+    const data = normalizeStateData({
+      mode: 'ready',
+      tokenBudget: 10000,
+      budgetWarnPercent: 80,
+      modelToolVisibility: 'off',
+    });
+    const pushed = [];
+    const ui = {
+      view: 'settings',
+      settingsSection: 'general',
+      data,
+      overlays: [],
+      settingsErrors: {},
+      settingsDraft: {
+        tokenBudget: '10000',
+        budgetWarnPercent: '80',
+        modelToolVisibility: 'off',
+        dirtyBudget: false,
+        dirtyModelTools: false,
+      },
+    };
+    const runtime = {
+      ui,
+      api: {},
+      render: { schedule: () => {}, scheduleData: () => {} },
+      toast: { show: () => {} },
+      overlays: {
+        push: (entry) => {
+          pushed.push(entry);
+          ui.overlays.push(entry);
+        },
+        closeTop: () => ui.overlays.pop(),
+      },
+      mutations: { submitOps: async () => null },
+      state: { isReadonly: () => false },
+      preview: { nextSeq: () => 1 },
+      undo: { getActiveToken: () => '', perform: async () => {} },
+      dom: {
+        rootEl: { addEventListener: () => {} },
+        mounts: { overlay: { addEventListener: () => {} }, main: { querySelector: () => null } },
+        ime: { start: () => {}, end: () => {}, isComposing: () => false },
+      },
+    };
+    const actions = createSettingsActions(runtime);
+
+    // Editing back to saved value must not false-trigger dirty guard.
+    ui.settingsDraft.dirtyBudget = true;
+    ui.settingsDraft.tokenBudget = '10000';
+    assert.equal(getSettingsDirtyFlags(ui.settingsDraft, data).budget, false);
+    assert.equal(isSettingsDraftDirty(ui), false);
+
+    // Actual unsaved change intercepts switchSection and closeSettings.
+    ui.settingsDraft.tokenBudget = '15000';
+    assert.equal(isSettingsDraftDirty(ui), true);
+    actions.switchSection('about');
+    assert.equal(ui.settingsSection, 'general');
+    assert.equal(pushed.length, 1);
+    assert.equal(pushed[0].title, '放弃未保存的设置修改？');
+
+    // Confirm discards draft and performs navigation.
+    assert.equal(pushed[0].onConfirm(), true);
+    assert.equal(ui.settingsSection, 'about');
+    assert.equal(ui.settingsDraft.tokenBudget, '10000');
+    assert.equal(ui.settingsDraft.dirtyBudget, false);
+    ui.overlays = [];
+
+    // Dirty modelTools intercepts closeSettings; reset clears it.
+    ui.settingsDraft.modelToolVisibility = 'all';
+    ui.settingsDraft.dirtyModelTools = true;
+    actions.closeSettings();
+    assert.equal(ui.view, 'settings');
+    assert.equal(pushed.length, 2);
+    actions.resetModelToolsDraft();
+    assert.equal(ui.settingsDraft.modelToolVisibility, 'off');
+    assert.equal(isSettingsDraftDirty(ui), false);
+
+    // IME composing Escape must not close settings; non-composing Escape closes it.
+    let keydownHandler = null;
+    const prevDoc = globalThis.document;
+    globalThis.document = {
+      addEventListener: (name, fn) => {
+        if (name === 'keydown') keydownHandler = fn;
+      },
+    };
+    try {
+      ui.overlays = [];
+      bindAppEvents(runtime, {
+        handleFormSubmit: () => {},
+        handleSwitchChange: () => {},
+        handleClick: () => {},
+        settingsActions: actions,
+      });
+      keydownHandler({ key: 'Escape', isComposing: true, keyCode: 27, preventDefault: () => {} });
+      assert.equal(ui.view, 'settings');
+      keydownHandler({ key: 'Escape', isComposing: false, keyCode: 229, preventDefault: () => {} });
+      assert.equal(ui.view, 'settings');
+      keydownHandler({ key: 'Escape', isComposing: false, keyCode: 27, preventDefault: () => {} });
+      assert.equal(ui.view, 'manage');
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
+  it('keeps dark-mode badge contrast, flexible KV columns, wrapped mobile nav, and block inline alerts in CSS', () => {
+    const settingsCss = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'styles', 'settings.css'), 'utf8');
+    const componentsCss = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'styles', 'components.css'), 'utf8');
+    const responsiveCss = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'styles', 'responsive.css'), 'utf8');
+    assert.match(settingsCss, /\.sm-settings-nav-btn\.is-active \.sm-settings-badge[\s\S]*?color:\s*var\(--sm-accent-on-solid\);/);
+    assert.match(settingsCss, /\.sm-settings-mobile-nav[\s\S]*?flex-wrap:\s*wrap;/);
+    assert.match(settingsCss, /\.sm-settings-meter \.sm-budget-line[\s\S]*?flex-wrap:\s*wrap;/);
+    assert.match(settingsCss, /grid-template-columns:\s*minmax\(210px,\s*max-content\)\s*minmax\(0,\s*1fr\);/);
+    assert.match(componentsCss, /\.sm-inline-alert\s*\{\s*display:\s*block;/);
+    assert.match(responsiveCss, /\.sm-header-tools[\s\S]*?flex-wrap:\s*wrap;/);
   });
 });
