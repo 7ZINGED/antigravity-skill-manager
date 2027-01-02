@@ -1,0 +1,248 @@
+.sm-settings-layout {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  width: 100%;
+}
+
+.sm-settings-sidebar {
+  width: 224px;
+  flex: 0 0 224px;
+}
+
+.sm-settings-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sm-settings-nav-btn {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--sm-radius-sm);
+  background: transparent;
+  color: var(--sm-soft);
+  font-size: 13px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sm-settings-nav-btn:hover {
+  background: var(--sm-control);
+  color: var(--sm-fg);
+}
+
+.sm-settings-nav-btn.is-active {
+  background: var(--sm-accent-soft);
+  border-color: color-mix(in srgb, var(--sm-accent-solid) 32%, var(--sm-bg));
+  color: var(--sm-accent);
+  font-weight: 600;
+}
+
+.sm-settings-badge {
+  font-size: 11px;
+  line-height: 1.25;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--sm-warn-soft);
+  color: var(--sm-warn);
+  font-variant-numeric: tabular-nums;
+}
+
+.sm-settings-nav-btn.is-active .sm-settings-badge {
+  background: var(--sm-accent-solid);
+  color: var(--sm-bg);
+}
+
+.sm-settings-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sm-settings-mobile-nav {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--sm-border);
+  background: var(--sm-bg-sub);
+  overflow-x: auto;
+  flex-shrink: 0;
+  scrollbar-width: none;
+}
+
+.sm-settings-mobile-nav .sm-settings-nav-btn {
+  width: auto;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.sm-settings-scroll {
+  padding: 16px 20px 36px;
+}
+
+.sm-settings-stack {
+  max-width: 820px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sm-settings-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sm-settings-section-head h2 {
+  font-size: 16px;
+  line-height: 1.3;
+}
+
+.sm-settings-card {
+  padding: 14px 16px;
+  border-radius: var(--sm-radius);
+  border: 1px solid var(--sm-border);
+  background: var(--sm-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sm-settings-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sm-settings-card-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sm-settings-card-title h3 {
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.sm-settings-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 11px;
+  border-radius: var(--sm-radius-sm);
+  background: var(--sm-bg-sub);
+  border: 1px solid var(--sm-border-sub);
+}
+
+.sm-settings-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sm-settings-field-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sm-settings-form-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  border-top: 1px solid var(--sm-border-sub);
+}
+
+.sm-settings-switch-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.sm-settings-kv {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  gap: 8px 12px;
+  align-items: start;
+  font-size: 12px;
+}
+
+.sm-settings-kv dt {
+  color: var(--sm-soft);
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.sm-settings-kv dd {
+  margin: 0;
+  color: var(--sm-fg);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.sm-settings-kv dd code {
+  font-family: var(--sm-mono);
+  font-size: 12px;
+}
+
+@media (max-width: 719.98px) {
+  .sm-settings-sidebar {
+    display: none !important;
+  }
+
+  .sm-settings-mobile-nav {
+    display: flex;
+  }
+
+  .sm-settings-scroll {
+    padding: 12px 10px 30px;
+  }
+
+  .sm-settings-card {
+    padding: 12px;
+  }
+
+  .sm-settings-field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sm-settings-kv {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 0;
+  }
+
+  .sm-settings-kv dd {
+    margin-bottom: 8px;
+  }
+}

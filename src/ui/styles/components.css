@@ -82,6 +82,10 @@
   color: var(--sm-danger) !important;
 }
 
+.sm-warn-text {
+  color: var(--sm-warn) !important;
+}
+
 .sm-stat-pill {
   display: inline-flex;
   align-items: center;

@@ -25,9 +25,20 @@ export {
 } from './state/stats.mjs';
 
 export const DEFAULT_TOKEN_BUDGET = 10000;
+export const DEFAULT_BUDGET_WARN_PERCENT = 80;
+export const MIN_BUDGET_WARN_PERCENT = 50;
+export const MAX_BUDGET_WARN_PERCENT = 95;
 export const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 export const TABS = Object.freeze(['global', 'projects', 'library']);
 export const VALID_TABS = new Set(TABS);
+export const SETTINGS_SECTIONS = Object.freeze([
+  'general',
+  'projects',
+  'maintenance',
+  'diagnostics',
+  'about',
+]);
+export const VALID_SETTINGS_SECTIONS = new Set(SETTINGS_SECTIONS);
 
 export function getPreviewActionFlags(preview, hostCapabilities) {
   const canAct = Boolean(
@@ -54,6 +65,66 @@ export function getTokenBudget(data) {
   const raw = data?.tokenBudget ?? data?.settings?.tokenBudget ?? DEFAULT_TOKEN_BUDGET;
   const num = Number(raw);
   return Number.isFinite(num) && num > 0 ? Math.round(num) : DEFAULT_TOKEN_BUDGET;
+}
+
+export function getBudgetWarnPercent(data) {
+  const raw = data?.budgetWarnPercent;
+  const num = Number(raw);
+  if (typeof raw === 'number' && Number.isFinite(num)) {
+    const rounded = Math.round(num);
+    if (rounded >= MIN_BUDGET_WARN_PERCENT && rounded <= MAX_BUDGET_WARN_PERCENT) return rounded;
+  }
+  return DEFAULT_BUDGET_WARN_PERCENT;
+}
+
+export function getBudgetToneClass(used, budget, warnPercent = DEFAULT_BUDGET_WARN_PERCENT) {
+  const safeBudget = Number(budget) || 0;
+  if (safeBudget <= 0) return '';
+  const ratio = Math.max(0, Number(used) || 0) / safeBudget;
+  if (ratio > 1) return 'is-danger';
+  if (ratio >= warnPercent / 100) return 'is-warn';
+  return '';
+}
+
+export function getDefaultProjectGitExclude(data) {
+  return data?.defaultProjectGitExclude !== false;
+}
+
+export function collectBypassEntries(data) {
+  const entries = [];
+  const srcList = Array.isArray(data?.sourceStatus?.bypassEntries) ? data.sourceStatus.bypassEntries : [];
+  for (const item of srcList) entries.push(item);
+  for (const p of data?.projects || []) {
+    const own = Array.isArray(p.external?.bypassEntries) ? p.external.bypassEntries : [];
+    for (const item of own) {
+      const text = typeof item === 'string' ? item : item.entryPath || item.targetPath;
+      if (!entries.some((e) => (typeof e === 'string' ? e : e.entryPath || e.targetPath) === text)) {
+        entries.push({ scope: 'project', targetPath: p.path, entryPath: text });
+      }
+    }
+  }
+  return entries;
+}
+
+export function getSettingsAttentionCount(data) {
+  return (
+    (Array.isArray(data?.legacySkills) ? data.legacySkills.length : 0) +
+    (Array.isArray(data?.trashItems) ? data.trashItems.length : 0) +
+    collectBypassEntries(data).length
+  );
+}
+
+export function syncSettingsDraft(draft, data, force = false) {
+  if (!draft || !data) return;
+  if (force || !draft.dirtyBudget) {
+    draft.tokenBudget = String(getTokenBudget(data));
+    draft.budgetWarnPercent = String(getBudgetWarnPercent(data));
+    draft.dirtyBudget = false;
+  }
+  if (force || !draft.dirtyModelTools) {
+    draft.modelToolVisibility = data.modelToolVisibility || 'off';
+    draft.dirtyModelTools = false;
+  }
 }
 
 export function pathKey(input) {
@@ -174,9 +245,12 @@ export function normalizeStateData(raw) {
     ...data,
     mode: typeof data.mode === 'string' && data.mode ? data.mode : 'ready',
     tokenBudget: getTokenBudget(data),
+    budgetWarnPercent: getBudgetWarnPercent(data),
+    defaultProjectGitExclude: getDefaultProjectGitExclude(data),
     modelToolVisibility,
     effectiveModelToolVisibility,
     modelToolVisibilityEnvOverride: data.modelToolVisibilityEnvOverride || null,
+    envOverrides: data.envOverrides && typeof data.envOverrides === 'object' ? data.envOverrides : {},
     undoHistory,
     globalGroups,
     globalEnabledGroupIds,

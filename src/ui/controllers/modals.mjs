@@ -85,7 +85,7 @@ export function createModalOpeners(runtime) {
       lines: [
         `确定删除全局分组「${group.name}」吗？`,
         `删除后会从 ${usedCount} 个项目移除该分组的叠加引用，并同时从全局开启列表中移除。`,
-        '不会删除源目录中的任何 Skill 文件。此操作支持 6 秒撤销。',
+        '不会删除源目录中的任何 Skill 文件。此操作支持撤销（24 小时内有效）。',
       ],
       detail: `将从 ${usedCount} 个项目移除 · 组内 ${group.skillCount ?? (group.skills || []).length} 个 Skill`,
       confirmLabel: '确认删除',

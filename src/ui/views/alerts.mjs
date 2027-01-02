@@ -1,5 +1,6 @@
 import { esc, setHtmlPreservingFocus } from '../dom.mjs';
 import { icon } from '../icons.mjs';
+import { collectBypassEntries } from '../state.mjs';
 
 export function renderAlerts(root, ctx) {
   const { data } = ctx;
@@ -33,48 +34,28 @@ export function renderAlerts(root, ctx) {
     `);
   }
 
-  const bypass = Array.isArray(src.bypassEntries) ? src.bypassEntries : [];
-  if (bypass.length > 0) {
-    parts.push(`
-      <div class="sm-banner is-warn">
-        <div class="sm-banner-icon">${icon('alert', 16)}</div>
-        <div class="sm-banner-text">
-          <strong>检测到 ${bypass.length} 条绕过开关的直连路径：</strong>直接写在 <code>entries</code> 中的目录不受分组开关控制。
-        </div>
-        <button type="button" class="sm-btn sm warn" data-action="open-bypass-list" data-fid="open-bypass-list">查看直连项</button>
-      </div>
-    `);
-  }
+  if (ctx.ui?.view !== 'settings') {
+    const bypass = collectBypassEntries(data);
+    const legacy = Array.isArray(data.legacySkills) ? data.legacySkills : [];
+    const trash = Array.isArray(data.trashItems) ? data.trashItems : [];
+    const hasWarn = bypass.length > 0 || legacy.length > 0;
+    const summaryParts = [];
+    if (legacy.length > 0) summaryParts.push(`${legacy.length} 个旧版直连目录`);
+    if (bypass.length > 0) summaryParts.push(`${bypass.length} 条绕过开关直连路径`);
+    if (trash.length > 0) summaryParts.push(`回收站 ${trash.length} 项`);
 
-  const legacy = data.legacySkills || [];
-  if (legacy.length > 0) {
-    const dup = legacy.filter((x) => x.kind === 'duplicate').length;
-    const temp = legacy.filter((x) => x.kind === 'temp').length;
-    const localOnly = legacy.filter((x) => x.kind === 'local-only').length;
-    const breakdown = [
-      dup ? `${dup} 个重复` : '',
-      temp ? `${temp} 个临时残留` : '',
-      localOnly ? `${localOnly} 个仅本地独有` : '',
-    ]
-      .filter(Boolean)
-      .join('、');
-    parts.push(`
-      <div class="sm-banner is-warn">
-        <div class="sm-banner-icon">${icon('layers', 16)}</div>
-        <div class="sm-banner-text">
-          <strong>旧版直连目录（${legacy.length}）：</strong>${esc(breakdown)} 会绕过分组开关始终加载。
-          <div class="sm-banner-sub">重复与临时目录确认后直删；仅本地独有目录移入 30 天回收站，不触碰源目录。</div>
+    if (summaryParts.length > 0) {
+      const targetSection = legacy.length > 0 || trash.length > 0 ? 'maintenance' : 'diagnostics';
+      parts.push(`
+        <div class="sm-banner ${hasWarn ? 'is-warn' : 'is-muted'}">
+          ${hasWarn ? `<div class="sm-banner-icon">${icon('alert', 16)}</div>` : ''}
+          <div class="sm-banner-text">
+            <strong>待维护事项：</strong>${esc(summaryParts.join(' · '))}
+          </div>
+          <button type="button" class="sm-btn sm ${hasWarn ? 'warn' : 'ghost'}" data-action="open-settings" data-section="${targetSection}" data-fid="alert-open-settings">前往设置处理</button>
         </div>
-        <button type="button" class="sm-btn sm warn" data-action="open-cleanup" data-fid="open-cleanup">清理旧目录 (${legacy.length})</button>
-      </div>
-    `);
-  } else if ((data.trashItems || []).length > 0) {
-    parts.push(`
-      <div class="sm-banner is-muted">
-        <div class="sm-banner-text">可恢复回收站中有 <strong>${data.trashItems.length}</strong> 个目录（保留 30 天）</div>
-        <button type="button" class="sm-btn sm ghost" data-action="open-cleanup" data-fid="open-cleanup-trash">查看回收站</button>
-      </div>
-    `);
+      `);
+    }
   }
 
   setHtmlPreservingFocus(root, parts.join(''));

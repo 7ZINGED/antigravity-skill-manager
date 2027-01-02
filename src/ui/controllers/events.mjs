@@ -1,7 +1,7 @@
 import { trapTabKey } from '../dom.mjs';
 import { TABS, isHexColor } from '../state.mjs';
 
-export function bindAppEvents(runtime, { handleFormSubmit, handleSwitchChange, handleClick }) {
+export function bindAppEvents(runtime, { handleFormSubmit, handleSwitchChange, handleClick, settingsActions }) {
   const { ui, dom, state, overlays, render, undo, preview } = runtime;
   const { mounts, rootEl, ime } = dom;
   const { schedule: scheduleRender } = render;
@@ -53,6 +53,16 @@ export function bindAppEvents(runtime, { handleFormSubmit, handleSwitchChange, h
 
     const field = el.getAttribute('data-field');
     if (!field) return;
+    if (field === 'settings-budget-value') {
+      ui.settingsDraft.tokenBudget = el.value;
+      ui.settingsDraft.dirtyBudget = true;
+      return;
+    }
+    if (field === 'settings-warn-percent') {
+      ui.settingsDraft.budgetWarnPercent = el.value;
+      ui.settingsDraft.dirtyBudget = true;
+      return;
+    }
     const entry = overlays.fromEvent(event);
     if (!entry) return;
 
@@ -68,12 +78,10 @@ export function bindAppEvents(runtime, { handleFormSubmit, handleSwitchChange, h
   rootEl.addEventListener('change', (event) => {
     const el = event.target;
     if (!el) return;
-    if (el.name === 'model-tools-vis') {
-      const entry = overlays.fromEvent(event);
-      if (entry?.type === 'model-tools') {
-        entry.visibility = el.value;
-        scheduleRender('overlay');
-      }
+    if (el.name === 'settings-model-tools-vis') {
+      ui.settingsDraft.modelToolVisibility = el.value;
+      ui.settingsDraft.dirtyModelTools = true;
+      scheduleRender('main');
       return;
     }
     if (!el.dataset?.action) return;
@@ -94,6 +102,7 @@ export function bindAppEvents(runtime, { handleFormSubmit, handleSwitchChange, h
       action === 'toggle-global-group' ||
       action === 'toggle-project-group' ||
       action === 'toggle-git-exclude' ||
+      action === 'toggle-default-project-git-exclude' ||
       action === 'toggle-member'
     ) {
       void handleSwitchChange(el);
@@ -183,6 +192,11 @@ export function bindAppEvents(runtime, { handleFormSubmit, handleSwitchChange, h
         ui.preview = null;
         preview.nextSeq();
         scheduleRender('main');
+        return;
+      }
+      if (ui.view === 'settings') {
+        event.preventDefault();
+        settingsActions.closeSettings();
       }
       return;
     }
@@ -213,6 +227,7 @@ export function bindAppEvents(runtime, { handleFormSubmit, handleSwitchChange, h
     if (event.isComposing || event.keyCode === 229 || isEditable || ui.overlays.length > 0) return;
 
     if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (ui.view === 'settings') return;
       const scope = ui.tab === 'library' ? 'library' : ui.tab === 'global' ? 'group' : '';
       const input = scope
         ? mounts.main.querySelector(`[data-role="search"][data-search-scope="${scope}"]`)

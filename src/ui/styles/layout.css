@@ -13,6 +13,7 @@
 }
 
 .sm-alert-region:empty,
+.sm-tabs:empty,
 .sm-batch-mount:empty,
 .sm-overlay-mount:empty {
   display: none;

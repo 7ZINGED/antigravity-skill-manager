@@ -1,13 +1,25 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  DEFAULT_BUDGET_WARN_PERCENT,
   DEFAULT_MODEL_TOOL_VISIBILITY,
+  DEFAULT_PROJECT_GIT_EXCLUDE,
   DEFAULT_TOKEN_BUDGET,
   EMPTY_EXTERNAL_INFO,
   HEX_COLOR_RE,
   ID_RE,
+  MAX_BUDGET_WARN_PERCENT,
   MAX_REQUEST_CACHE,
+  MIN_BUDGET_WARN_PERCENT,
 } from './constants.mjs';
+
+export function normalizeBudgetWarnPercent(raw, fallback = DEFAULT_BUDGET_WARN_PERCENT) {
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const rounded = Math.round(raw);
+    if (rounded >= MIN_BUDGET_WARN_PERCENT && rounded <= MAX_BUDGET_WARN_PERCENT) return rounded;
+  }
+  return fallback;
+}
 
 export function normalizeModelToolVisibility(raw, fallback = DEFAULT_MODEL_TOOL_VISIBILITY) {
   if (typeof raw !== 'string') return fallback;
@@ -48,6 +60,8 @@ export function isValidStateData(data) {
 export function configSignature(state) {
   return JSON.stringify({
     tokenBudget: state.tokenBudget,
+    budgetWarnPercent: state.budgetWarnPercent ?? DEFAULT_BUDGET_WARN_PERCENT,
+    defaultProjectGitExclude: state.defaultProjectGitExclude !== false,
     modelToolVisibility: state.modelToolVisibility || DEFAULT_MODEL_TOOL_VISIBILITY,
     globalGroups: state.globalGroups,
     globalEnabledGroupIds: state.globalEnabledGroupIds,
@@ -112,6 +126,14 @@ export function createStateModel({ paths, compiler }) {
         typeof raw?.tokenBudget === 'number' && Number.isFinite(raw.tokenBudget) && raw.tokenBudget > 0
           ? Math.floor(raw.tokenBudget)
           : DEFAULT_TOKEN_BUDGET,
+      budgetWarnPercent: normalizeBudgetWarnPercent(
+        raw?.budgetWarnPercent,
+        DEFAULT_BUDGET_WARN_PERCENT
+      ),
+      defaultProjectGitExclude:
+        typeof raw?.defaultProjectGitExclude === 'boolean'
+          ? raw.defaultProjectGitExclude
+          : DEFAULT_PROJECT_GIT_EXCLUDE,
       modelToolVisibility: normalizeModelToolVisibility(
         raw?.modelToolVisibility,
         DEFAULT_MODEL_TOOL_VISIBILITY
@@ -274,6 +296,7 @@ export function createStateModel({ paths, compiler }) {
     undoAvailable = null,
     undoHistory = [],
     modelToolVisibilityEnv = null,
+    envOverrides = null,
   }) {
     const { scan, nameSet, tokenMap } = sourceCtx;
     const { skills, sourceExists, sourceError } = scan;
@@ -404,7 +427,7 @@ export function createStateModel({ paths, compiler }) {
         manual: Boolean(proj.manual),
         exists: Boolean(proj.exists),
         isGitRepo: Boolean(proj.isGitRepo),
-        gitExclude: cfg ? cfg.gitExclude !== false : true,
+        gitExclude: cfg ? cfg.gitExclude !== false : state.defaultProjectGitExclude !== false,
         gitExcluded: Boolean(proj.gitExcluded),
         skillsJsonPath: proj.skillsJsonPath,
         hasSkillsJson: Boolean(proj.hasSkillsJson),
@@ -443,9 +466,15 @@ export function createStateModel({ paths, compiler }) {
       mode,
       recovery,
       tokenBudget: state.tokenBudget,
+      budgetWarnPercent: normalizeBudgetWarnPercent(
+        state.budgetWarnPercent,
+        DEFAULT_BUDGET_WARN_PERCENT
+      ),
+      defaultProjectGitExclude: state.defaultProjectGitExclude !== false,
       modelToolVisibility,
       effectiveModelToolVisibility,
       modelToolVisibilityEnvOverride: modelToolVisibilityEnv || null,
+      envOverrides: envOverrides && typeof envOverrides === 'object' ? { ...envOverrides } : {},
       undoAvailable,
       undoHistory: Array.isArray(undoHistory) ? undoHistory : [],
       paths: {
@@ -455,7 +484,9 @@ export function createStateModel({ paths, compiler }) {
         legacySkillsDir: paths.legacySkillsDir,
         layersDir: paths.layersDir,
         globalSkillsJsonPath: paths.globalSkillsJsonPath,
+        dataDir: paths.dataDir,
         statePath: paths.statePath,
+        undoDir: paths.undoDir,
         trashDir: paths.trashDir,
       },
       sourceStatus: {

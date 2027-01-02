@@ -144,6 +144,8 @@ function summarizeState(state, { includeSkillNames = false } = {}) {
     mode: state?.mode,
     recovery: state?.recovery ?? null,
     tokenBudget: state?.tokenBudget,
+    budgetWarnPercent: state?.budgetWarnPercent,
+    defaultProjectGitExclude: state?.defaultProjectGitExclude,
     modelToolVisibility: state?.modelToolVisibility,
     effectiveModelToolVisibility: state?.effectiveModelToolVisibility,
     undoAvailable: state?.undoAvailable ?? null,
@@ -335,7 +337,7 @@ registerManagedTool(
 registerManagedTool(
   'sm_apply_ops',
   '批量应用事务操作',
-  '支持 member.set/member.bulk/globalGroup.toggle/globalGroup.reorder/projectGroup.toggle/group.create/group.update/group.delete/group.duplicate/group.merge/settings.tokenBudget/settings.modelToolVisibility，可选 dryRun 预览与 requestId 幂等',
+  '支持 member.set/member.bulk/globalGroup.toggle/globalGroup.reorder/projectGroup.toggle/group.create/group.update/group.delete/group.duplicate/group.merge/settings.tokenBudget/settings.budgetWarnPercent/settings.defaultProjectGitExclude/settings.modelToolVisibility，可选 dryRun 预览与 requestId 幂等',
   {
     requestId: z.string().optional(),
     expectedRevision: z.number().optional(),

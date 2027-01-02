@@ -1,4 +1,8 @@
-import { VALID_MODEL_TOOL_VISIBILITIES } from './constants.mjs';
+import {
+  MAX_BUDGET_WARN_PERCENT,
+  MIN_BUDGET_WARN_PERCENT,
+  VALID_MODEL_TOOL_VISIBILITIES,
+} from './constants.mjs';
 import {
   StoreError,
   arraysEqual,
@@ -215,6 +219,34 @@ export function applyMemberOrToggleOp(state, op, ctx, sourceCtx, now) {
       if (state.modelToolVisibility === op.visibility) return true;
       state.modelToolVisibility = op.visibility;
       ctx.defaultLabel = '更新 AI 工具可见性';
+      return true;
+    }
+
+    case 'settings.budgetWarnPercent': {
+      const n = op.budgetWarnPercent;
+      if (
+        typeof n !== 'number' ||
+        !Number.isFinite(n) ||
+        !Number.isInteger(n) ||
+        n < MIN_BUDGET_WARN_PERCENT ||
+        n > MAX_BUDGET_WARN_PERCENT
+      ) {
+        throw new StoreError(
+          'VALIDATION',
+          `budgetWarnPercent 必须为 ${MIN_BUDGET_WARN_PERCENT} 到 ${MAX_BUDGET_WARN_PERCENT} 之间的整数: ${String(op.budgetWarnPercent)}`
+        );
+      }
+      if (state.budgetWarnPercent === n) return true;
+      state.budgetWarnPercent = n;
+      ctx.defaultLabel = '更新预算预警阈值';
+      return true;
+    }
+
+    case 'settings.defaultProjectGitExclude': {
+      const enabled = assertBoolean(op.enabled, 'enabled');
+      if ((state.defaultProjectGitExclude !== false) === enabled) return true;
+      state.defaultProjectGitExclude = enabled;
+      ctx.defaultLabel = enabled ? '开启新项目默认 Git 排除' : '关闭新项目默认 Git 排除';
       return true;
     }
 

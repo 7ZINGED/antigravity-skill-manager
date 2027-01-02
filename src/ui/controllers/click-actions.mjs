@@ -3,13 +3,12 @@ import {
   VALID_TABS,
   findProjectByPath,
   getPreviewActionFlags,
-  getTokenBudget,
   isHexColor,
   memberControlKey,
 } from '../state.mjs';
 import { createBatchActions } from './batch-actions.mjs';
 
-export function createClickHandler(runtime, workflows, modals) {
+export function createClickHandler(runtime, workflows, modals, settingsActions) {
   let previewActionBusy = false;
   const { ui, dom, api, render, toast, overlays, mutations, undo, preview: previewCtrl } = runtime;
   const { rootEl } = dom;
@@ -55,23 +54,49 @@ export function createClickHandler(runtime, workflows, modals) {
         break;
       case 'switch-tab':
         if (VALID_TABS.has(actionEl.dataset.tab)) {
+          ui.view = 'manage';
           ui.tab = actionEl.dataset.tab;
-          scheduleRender('tabs', 'main', 'batch');
+          scheduleRender('header', 'alert', 'tabs', 'main', 'batch');
         }
         break;
       case 'goto-library-filter':
+        ui.view = 'manage';
         ui.tab = 'library';
         ui.libFilter = actionEl.dataset.filter || 'ungrouped';
-        scheduleRender('tabs', 'main');
+        scheduleRender('header', 'alert', 'tabs', 'main', 'batch');
         break;
-      case 'open-budget':
-        pushOverlay({ type: 'budget-form', tokenBudget: getTokenBudget(ui.data), busy: false });
+      case 'open-settings':
+        settingsActions.openSettings(actionEl.dataset.section || 'general');
         break;
-      case 'budget-preset': {
-        const input = actionEl.closest('.sm-modal')?.querySelector('[data-field="budget-value"]');
-        if (input) {
-          input.value = actionEl.dataset.value || input.value;
-          input.focus();
+      case 'close-settings':
+        settingsActions.closeSettings();
+        break;
+      case 'settings-section':
+        settingsActions.switchSection(actionEl.dataset.section || 'general');
+        break;
+      case 'settings-budget-preset': {
+        const input = rootEl.querySelector('[data-field="settings-budget-value"]');
+        const nextVal = actionEl.dataset.value || '';
+        if (nextVal) {
+          ui.settingsDraft.tokenBudget = nextVal;
+          ui.settingsDraft.dirtyBudget = true;
+          if (input) {
+            input.value = nextVal;
+            input.focus();
+          }
+        }
+        break;
+      }
+      case 'settings-warn-preset': {
+        const input = rootEl.querySelector('[data-field="settings-warn-percent"]');
+        const nextVal = actionEl.dataset.value || '';
+        if (nextVal) {
+          ui.settingsDraft.budgetWarnPercent = nextVal;
+          ui.settingsDraft.dirtyBudget = true;
+          if (input) {
+            input.value = nextVal;
+            input.focus();
+          }
         }
         break;
       }
@@ -374,34 +399,20 @@ export function createClickHandler(runtime, workflows, modals) {
       case 'undo-latest':
         await undo.perform();
         break;
-      case 'open-undo-history':
-        pushOverlay({ type: 'undo-history', busy: false, error: '' });
-        break;
       case 'undo-snapshot':
         await undo.perform({
           token: actionEl.dataset.token || '',
           allowJump: Number(actionEl.dataset.index) > 0,
         });
         break;
-      case 'open-model-tools':
-        pushOverlay({
-          type: 'model-tools',
-          visibility: ui.data.modelToolVisibility || 'off',
-          busy: false,
-          error: '',
-        });
+      case 'settings-check-update':
+        await settingsActions.checkUpdate();
         break;
-      case 'open-update':
-        workflows.openUpdateModal();
+      case 'settings-apply-update':
+        await settingsActions.applyUpdate({ forceReset: false });
         break;
-      case 'check-update':
-        if (entry?.type === 'update-plugin') await workflows.checkPluginUpdate(entry);
-        break;
-      case 'apply-update':
-        if (entry?.type === 'update-plugin') await workflows.applyPluginUpdate(entry, { forceReset: false });
-        break;
-      case 'apply-update-reset':
-        if (entry?.type === 'update-plugin') await workflows.applyPluginUpdate(entry, { forceReset: true });
+      case 'settings-apply-update-reset':
+        await settingsActions.applyUpdate({ forceReset: true });
         break;
       case 'dismiss-toast':
         clearToast();

@@ -155,7 +155,7 @@ export function resolveProjectEntry(state, projectPath, { createIfMissing = fals
     name: path.basename(normPath) || normPath,
     manual: false,
     enabledGlobalGroupIds: [],
-    gitExclude: true,
+    gitExclude: state.defaultProjectGitExclude !== false,
     exclusiveGroups: [],
   };
   state.projects[normPath] = cfg;

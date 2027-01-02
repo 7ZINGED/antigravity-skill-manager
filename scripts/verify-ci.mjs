@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ARTIFACTS } from './check-dist-sync.mjs';
 
-export const FORBIDDEN_LOCAL_FILES = ['AGENTS.md', 'GLOSSARY.md'];
+export const FORBIDDEN_LOCAL_FILES = ['AGENTS.md', 'GLOSSARY.md', 'docs/DEVELOPMENT.md'];
 const CRLF_BYTES = Buffer.from('\r\n');
 const LF_ATTR_RE = /^\* text=auto eol=lf$/m;
 

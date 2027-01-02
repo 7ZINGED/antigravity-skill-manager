@@ -121,7 +121,7 @@ export function createCompatApi({ runWriteTransaction, compiler }) {
               name: cleanName || path.basename(normPath) || normPath,
               manual: true,
               enabledGlobalGroupIds: [],
-              gitExclude: true,
+              gitExclude: state.defaultProjectGitExclude !== false,
               exclusiveGroups: [],
             };
           }

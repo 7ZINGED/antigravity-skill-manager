@@ -1,6 +1,6 @@
 import { App } from '@modelcontextprotocol/ext-apps';
 import { logoSvg } from './logo.mjs';
-import { VALID_TABS, findProjectByPath, isReadonlyState, normalizeStateData } from './state.mjs';
+import { VALID_TABS, findProjectByPath, isReadonlyState, normalizeStateData, syncSettingsDraft } from './state.mjs';
 import { esc, setHtmlPreservingFocus, createImeTracker, findVisibleByFid } from './dom.mjs';
 import {
   createApi,
@@ -16,10 +16,12 @@ import { renderTabs } from './views/tabs.mjs';
 import { renderGlobalView } from './views/global.mjs';
 import { renderProjectsView } from './views/projects.mjs';
 import { renderLibraryView, renderBatchDockHtml } from './views/library.mjs';
+import { renderSettingsView } from './views/settings.mjs';
 import { syncPreviewRail } from './views/preview-rail.mjs';
 import { renderOverlayStack } from './views/overlays.mjs';
 import { createWorkflows } from './controllers/workflows.mjs';
 import { createModalOpeners } from './controllers/modals.mjs';
+import { createSettingsActions } from './controllers/settings-actions.mjs';
 import { createFormHandlers } from './controllers/forms.mjs';
 import { createClickHandler } from './controllers/click-actions.mjs';
 import { bindAppEvents } from './controllers/events.mjs';
@@ -59,6 +61,12 @@ const ui = {
   data: null,
   loadError: '',
   refreshing: false,
+  view: 'manage',
+  settingsSection: 'general',
+  settingsUpdate: { checking: false, updating: false, info: null, applied: null, error: '' },
+  settingsDraft: { tokenBudget: '10000', budgetWarnPercent: '80', modelToolVisibility: 'off', dirtyBudget: false, dirtyModelTools: false },
+  settingsBusy: {},
+  settingsErrors: {},
   tab: 'global',
   selectedGlobalGroupId: null,
   selectedProjectPath: null,
@@ -106,6 +114,7 @@ function applyServerState(raw) {
   const data = normalizeStateData(raw);
   ui.data = data;
   ui.loadError = '';
+  syncSettingsDraft(ui.settingsDraft, data);
   if (data.revision !== undefined && data.revision !== null) {
     const rev = Number(data.revision);
     if (Number.isFinite(rev)) currentRevision = rev;
@@ -200,18 +209,25 @@ function flushRender() {
   }
   if (set.has('header')) renderHeader(mounts.header, ctx);
   if (set.has('alert')) renderAlerts(mounts.alert, ctx);
-  if (set.has('tabs')) renderTabs(mounts.tabs, ctx);
+  if (set.has('tabs')) {
+    if (ui.view === 'settings') mounts.tabs.replaceChildren();
+    else renderTabs(mounts.tabs, ctx);
+  }
   if (set.has('main')) {
-    if (ui.tab === 'global') renderGlobalView(mounts.main, ctx);
-    else if (ui.tab === 'projects') renderProjectsView(mounts.main, ctx);
-    else renderLibraryView(mounts.main, ctx);
-    syncPreviewRail(mounts.main, ctx);
+    if (ui.view === 'settings') {
+      renderSettingsView(mounts.main, ctx);
+    } else {
+      if (ui.tab === 'global') renderGlobalView(mounts.main, ctx);
+      else if (ui.tab === 'projects') renderProjectsView(mounts.main, ctx);
+      else renderLibraryView(mounts.main, ctx);
+      syncPreviewRail(mounts.main, ctx);
+    }
   }
   if (set.has('batch')) setHtmlPreservingFocus(mounts.batch, renderBatchDockHtml(ctx));
   syncInert();
   if (set.has('overlay')) renderOverlayStack(mounts.overlay, ui, ctx);
   if (set.has('toast')) renderToast(mounts.toast);
-  rootEl.classList.toggle('has-batch', ui.selectedSkillNames.size > 0);
+  rootEl.classList.toggle('has-batch', ui.view !== 'settings' && ui.selectedSkillNames.size > 0);
   if (ui._focusContextBar) {
     ui._focusContextBar = false;
     (findVisibleByFid(mounts.main, 'context-current') || findVisibleByFid(mounts.tabs, `tab:${ui.tab}`))?.focus({ preventScroll: true });
@@ -411,10 +427,9 @@ async function performUndo({ token: explicitToken = '', allowJump = false } = {}
       if (typeof rev === 'number') args.expectedRevision = rev;
       return api.undo(args);
     });
+    ui.settingsDraft.dirtyBudget = false;
+    ui.settingsDraft.dirtyModelTools = false;
     applyServerState(extractServerState(res) || res);
-    if ((ui.data?.undoHistory || []).length === 0) {
-      removeOverlaysByType('undo-history', { render: false });
-    }
     ui.toast = null;
     showToast(`已撤销${res?.restoredLabel ? `：${res.restoredLabel}` : ''}`, 'success', { duration: 3600 });
     scheduleDataRender();
@@ -455,9 +470,10 @@ const runtime = {
 
 const workflows = createWorkflows(runtime);
 const modals = createModalOpeners(runtime);
-const { handleFormSubmit, handleSwitchChange } = createFormHandlers(runtime, workflows);
-const handleClick = createClickHandler(runtime, workflows, modals);
-bindAppEvents(runtime, { handleFormSubmit, handleSwitchChange, handleClick });
+const settingsActions = createSettingsActions(runtime);
+const { handleFormSubmit, handleSwitchChange } = createFormHandlers(runtime, workflows, settingsActions);
+const handleClick = createClickHandler(runtime, workflows, modals, settingsActions);
+bindAppEvents(runtime, { handleFormSubmit, handleSwitchChange, handleClick, settingsActions });
 
 app.ontoolcancelled = () => {
   ui.refreshing = false;
@@ -471,14 +487,26 @@ app.ontoolcancelled = () => {
 };
 app.ontoolinput = (params) => {
   const args = params?.arguments || {};
-  if (VALID_TABS.has(args.tab)) ui.tab = args.tab;
-  if (args.projectPath) ui.selectedProjectPath = args.projectPath;
+  if (VALID_TABS.has(args.tab)) {
+    ui.tab = args.tab;
+    ui.view = 'manage';
+  }
+  if (args.projectPath) {
+    ui.selectedProjectPath = args.projectPath;
+    ui.view = 'manage';
+  }
   if (ui.data) scheduleDataRender();
 };
 app.ontoolresult = (result) => {
   const sc = result?.structuredContent || result?.params?.structuredContent;
-  if (sc?.initialTab && VALID_TABS.has(sc.initialTab)) ui.tab = sc.initialTab;
-  if (sc?.initialProjectPath) ui.selectedProjectPath = sc.initialProjectPath;
+  if (sc?.initialTab && VALID_TABS.has(sc.initialTab)) {
+    ui.tab = sc.initialTab;
+    ui.view = 'manage';
+  }
+  if (sc?.initialProjectPath) {
+    ui.selectedProjectPath = sc.initialProjectPath;
+    ui.view = 'manage';
+  }
   if (ui.data) scheduleDataRender();
 };
 bindHostTheme(app);

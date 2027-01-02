@@ -7,6 +7,8 @@ import {
   projectToggleControlKey,
   gitExcludeControlKey,
   sameProjectPath,
+  getBudgetToneClass,
+  getBudgetWarnPercent,
   getTokenBudget,
 } from '../state.mjs';
 import { icon } from '../icons.mjs';
@@ -35,7 +37,10 @@ function waterfallHtml(project, stats, ctx) {
   const ext = project.external || {};
   const src = ctx.data.sourceStatus || {};
   const budget = getTokenBudget(ctx.data);
+  const warnPercent = getBudgetWarnPercent(ctx.data);
   const budgetPct = budget > 0 ? Math.round((stats.mergedTokens / budget) * 100) : 0;
+  const budgetTone = getBudgetToneClass(stats.mergedTokens, budget, warnPercent);
+  const budgetToneText = budgetTone === 'is-danger' ? 'sm-danger-text' : budgetTone === 'is-warn' ? 'sm-warn-text' : '';
   const exAll = project.exclusiveGroups || [];
   const exOn = exAll.filter((g) => g.enabled).length;
   const bypass = collectProjectBypass(project, ctx.data);
@@ -89,7 +94,7 @@ function waterfallHtml(project, stats, ctx) {
     <div class="sm-wf-grid">${cardsHtml}</div>
     <div class="sm-wf-total">
       <span>瀑布汇总（已去重）：<strong>${stats.mergedCount}</strong> 个 Skill · 约 <strong>${fmtNum(stats.mergedTokens)}</strong> tokens</span>
-      <span class="${budgetPct > 100 ? 'sm-danger-text' : ''}">占预算 ${budgetPct}%（${fmtNum(budget)} tok）</span>
+      <span class="${budgetToneText}">占预算 ${budgetPct}%（${fmtNum(budget)} tok）</span>
     </div>
     ${bypassHtml}
   `;

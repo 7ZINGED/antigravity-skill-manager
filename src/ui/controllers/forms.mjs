@@ -18,7 +18,7 @@ function findLayerControl(form, selector) {
   return form?.querySelector?.(selector) || null;
 }
 
-export function createFormHandlers(runtime, workflows) {
+export function createFormHandlers(runtime, workflows, settingsActions) {
   const { ui, api, render, toast, overlays, mutations } = runtime;
   const { schedule: scheduleRender, scheduleData: scheduleDataRender } = render;
   const { show: showToast } = toast;
@@ -153,6 +153,10 @@ export function createFormHandlers(runtime, workflows) {
   async function handleFormSubmit(event) {
     const form = event.target;
     const kind = form.getAttribute('data-form');
+    if (kind === 'settings-budget' || kind === 'settings-model-tools') {
+      await settingsActions.handleSettingsFormSubmit(form);
+      return;
+    }
     const entry = overlays.fromEvent(event);
     if (!entry || entry.busy) return;
 
@@ -226,58 +230,6 @@ export function createFormHandlers(runtime, workflows) {
       );
       entry.busy = false;
       scheduleDataRender();
-      return;
-    }
-
-    if (kind === 'budget') {
-      const raw = Number(findLayerControl(form, '[data-field="budget-value"]')?.value);
-      if (!Number.isFinite(raw) || raw < 100 || raw > 10000000) {
-        entry.error = '预算需为 100 到 10,000,000 之间的数字';
-        scheduleRender('overlay');
-        return;
-      }
-      const tokenBudget = Math.round(raw);
-      entry.busy = true;
-      entry.error = '';
-      scheduleRender('overlay');
-      const res = await submitOpsImmediate(
-        'settings-token-budget',
-        [{ op: 'settings.tokenBudget', tokenBudget }],
-        `设置 Token 预算为 ${tokenBudget.toLocaleString('en-US')}`,
-        {
-          successMsg: `Token 预算已设为 ${tokenBudget.toLocaleString('en-US')}`,
-          onError: (err, msg) => {
-            entry.error = msg;
-          },
-        },
-      );
-      entry.busy = false;
-      if (res) overlays.removeById(entry.instanceId);
-      else scheduleRender('overlay');
-      return;
-    }
-
-    if (kind === 'model-tools') {
-      const checked = findLayerControl(form, 'input[name="model-tools-vis"]:checked');
-      const visibility = checked?.value || entry.visibility || 'off';
-      entry.busy = true;
-      entry.error = '';
-      scheduleRender('overlay');
-      const labelMap = { off: '仅面板', readonly: '只读查询', all: '完整读写' };
-      const res = await submitOpsImmediate(
-        'settings-model-tool-visibility',
-        [{ op: 'settings.modelToolVisibility', visibility }],
-        `设置 AI 工具可见性为「${labelMap[visibility] || visibility}」`,
-        {
-          successMsg: `已保存 AI 工具可见性：${labelMap[visibility] || visibility}`,
-          onError: (err, msg) => {
-            entry.error = msg;
-          },
-        },
-      );
-      entry.busy = false;
-      if (res) overlays.removeById(entry.instanceId);
-      else scheduleRender('overlay');
       return;
     }
 
@@ -357,6 +309,11 @@ export function createFormHandlers(runtime, workflows) {
         successMsg: desired ? '已开启 .git/info/exclude 自动忽略偏好' : '已关闭 .git/info/exclude 自动忽略偏好',
         task: () => api.setProjectGitExclude({ projectPath, gitExclude: desired }),
       });
+      return;
+    }
+
+    if (action === 'toggle-default-project-git-exclude') {
+      await settingsActions.handleToggleDefaultGitExclude(el);
       return;
     }
 

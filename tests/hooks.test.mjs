@@ -159,8 +159,8 @@ describe('check-dist-sync helpers', () => {
 describe('verify-ci unified gate helpers', () => {
   it('flags forbidden local-only guide files case-insensitively', () => {
     assert.deepEqual(
-      findForbiddenLocalFiles(['README.md', 'AGENTS.md', 'glossary.md', 'src/server.mjs']),
-      ['AGENTS.md', 'glossary.md'],
+      findForbiddenLocalFiles(['README.md', 'AGENTS.md', 'glossary.md', 'docs/development.md', 'src/server.mjs']),
+      ['AGENTS.md', 'glossary.md', 'docs/development.md'],
     );
     assert.deepEqual(findForbiddenLocalFiles(['README.md', 'docs/adr/0001.md']), []);
   });

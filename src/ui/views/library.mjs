@@ -90,8 +90,9 @@ export function renderLibraryView(mainRoot, ctx) {
 
 export function renderBatchDockHtml(ctx) {
   const { data, ui } = ctx;
+  if (!data || ui.view === 'settings') return '';
   const selectedNames = Array.from(ui.selectedSkillNames || []);
-  if (!data || selectedNames.length === 0) return '';
+  if (selectedNames.length === 0) return '';
 
   const groups = data.globalGroups || [];
   const target = groups.find((g) => g.id === ui.batchTargetGroupId) || groups[0] || null;

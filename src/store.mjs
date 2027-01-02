@@ -69,6 +69,13 @@ export function createSkillManagerStore(options = {}) {
   const lockDir = path.join(dataDir, '.state.lock');
   const sourceConfigPath = toAntigravityConfigPath(sourceSkillsDir, homeDir);
   const modelToolVisibilityEnv = normalizeModelToolVisibility(process.env.SKILL_MANAGER_MODEL_TOOLS, null);
+  const envOverrides = {
+    homeDir: process.env.SKILL_MANAGER_HOME_DIR?.trim() || null,
+    sourceDir: process.env.SKILL_MANAGER_SOURCE_DIR?.trim() || null,
+    geminiConfigDir: process.env.SKILL_MANAGER_GEMINI_CONFIG_DIR?.trim() || null,
+    modelTools: modelToolVisibilityEnv || null,
+    appHtml: process.env.SKILL_MANAGER_APP_HTML?.trim() || null,
+  };
 
   let lastState = null;
   const setLastState = (st) => {
@@ -92,7 +99,9 @@ export function createSkillManagerStore(options = {}) {
       legacySkillsDir,
       layersDir,
       globalSkillsJsonPath,
+      dataDir,
       statePath,
+      undoDir,
       trashDir,
     },
     compiler,
@@ -174,6 +183,7 @@ export function createSkillManagerStore(options = {}) {
       undoAvailable,
       undoHistory,
       modelToolVisibilityEnv,
+      envOverrides,
     });
   }
 
@@ -200,6 +210,7 @@ export function createSkillManagerStore(options = {}) {
       undoAvailable,
       undoHistory,
       modelToolVisibilityEnv,
+      envOverrides,
     });
   }
 

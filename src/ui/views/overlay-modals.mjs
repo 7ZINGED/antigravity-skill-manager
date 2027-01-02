@@ -56,32 +56,9 @@ const MODAL_SHELL_RENDERERS = {
           <span>目标全局分组</span>
           <select class="sm-select" data-field="merge-target" data-autofocus>${options}</select>
         </label>
-        <div class="sm-inline-alert is-warn">源分组「${esc(entry.sourceName || source?.name || '')}」在合并后会被删除；本次操作支持 6 秒撤销。</div>
+        <div class="sm-inline-alert is-warn">源分组「${esc(entry.sourceName || source?.name || '')}」在合并后会被删除；本次操作支持撤销（24 小时内有效）。</div>
       `,
       submitText: '确认合并',
-    });
-  },
-  'budget-form'(entry, ctx, instanceNum) {
-    return buildFormShell(entry, ctx, {
-      kind: 'budget',
-      formId: `sm-form-budget-${instanceNum}`,
-      title: '设置全局 Token 预算',
-      subtitle: '预算保存在 settings.tokenBudget，用于顶栏与项目瀑布预算占比提示',
-      innerHtml: `
-        <label class="sm-field">
-          <span>Token 预算上限（正整数）</span>
-          <input class="sm-input" type="number" min="100" max="10000000" step="100" data-field="budget-value" value="${esc(entry.tokenBudget)}" data-autofocus required />
-        </label>
-        <div class="sm-action-row">
-          <span class="sm-hint-text">快捷填入：</span>
-          ${[5000, 10000, 20000, 40000]
-            .map(
-              (v) => `<button type="button" class="sm-chip" data-action="budget-preset" data-value="${v}" data-fid="bp-preset:${v}">${fmtNum(v)}</button>`,
-            )
-            .join('')}
-        </div>
-      `,
-      submitText: '保存预算',
     });
   },
   'add-project'(entry, ctx, instanceNum) {
@@ -157,7 +134,7 @@ const MODAL_SHELL_RENDERERS = {
       title: entry.title || '批量操作预览',
       wide: true,
       bodyHtml: `
-        <div class="sm-inline-alert is-accent">已完成 <code>dryRun: true</code> 预演（baseRevision: ${esc(p.baseRevisionLabel || entry.baseRevision || '—')}）。确认后将用一次 <code>sm_apply_ops</code> 事务提交，支持 6 秒撤销。</div>
+        <div class="sm-inline-alert is-accent">已完成 <code>dryRun: true</code> 预演（baseRevision: ${esc(p.baseRevisionLabel || entry.baseRevision || '—')}）。确认后将用一次 <code>sm_apply_ops</code> 事务提交，支持撤销（24 小时内有效）。</div>
         <div class="sm-mini-stats">
           <div class="sm-mini-stat"><span>净新增 Skill</span><strong>+${fmtNum(countOf(p.added))}</strong></div>
           <div class="sm-mini-stat"><span>净移除 Skill</span><strong>-${fmtNum(countOf(p.removed))}</strong></div>
@@ -234,7 +211,7 @@ const MODAL_SHELL_RENDERERS = {
       title: `调整所属全局分组：${entry.skillName}`,
       bodyHtml: `
         ${skill?.description ? `<p class="sm-detail-desc">${esc(skill.description)}</p>` : ''}
-        <div class="sm-hint-text">勾选立即加入，取消勾选立即移出（支持 6 秒撤销）。</div>
+        <div class="sm-hint-text">勾选立即加入，取消勾选立即移出（支持撤销，24 小时内有效）。</div>
         <div class="sm-legacy-list" data-region="assign-list"></div>
       `,
       footHtml: `
@@ -253,67 +230,6 @@ const MODAL_SHELL_RENDERERS = {
         <div data-region="bypass-list"></div>
       `,
       footHtml: `<button type="button" class="sm-btn primary sm" data-action="close-overlay" data-fid="bypass-close">关闭</button>`,
-    });
-  },
-  'undo-history'(entry) {
-    return modalShell(entry, {
-      title: '撤销历史（最多保留最近 10 步）',
-      subtitle: '快照 24 小时内有效；可逐步回滚或一次跳回较早快照',
-      wide: true,
-      bodyHtml: `
-        <div class="sm-inline-alert is-accent">回滚会恢复目标快照前的配置并单调递增版本号。若直接跳回较早快照，位于其后的中间快照会一并弹出。</div>
-        <div class="sm-legacy-list" data-region="undo-history-list"></div>
-      `,
-      footHtml: `<span class="sm-hint-text sm-grow">快捷键 Ctrl+Z / Cmd+Z 可直接撤销最新一步</span><button type="button" class="sm-btn primary sm" data-action="close-overlay" data-fid="uh-close">关闭</button>`,
-    });
-  },
-  'model-tools'(entry, ctx, instanceNum) {
-    const selected = entry.visibility || ctx.data.modelToolVisibility || 'off';
-    const envOverride = ctx.data.modelToolVisibilityEnvOverride;
-    const opts = [
-      { value: 'off', title: '仅面板（推荐 · 零冗余上下文）', desc: '向 AI 隐藏全部 sm_* 工具，仅保留面板入口。GUI 功能 100% 正常。' },
-      { value: 'readonly', title: '只读查询（暴露 3 个工具）', desc: '允许 AI 调用 sm_get_state、sm_preview_compiled_config、sm_preview_skill，禁止 AI 写入。' },
-      { value: 'all', title: '完整读写（暴露 9 个工具）', desc: '允许 AI 调用全部读写与撤销工具（清理旧目录与恢复回收站仍强制仅面板可用）。' },
-    ];
-    return buildFormShell(entry, ctx, {
-      kind: 'model-tools',
-      formId: `sm-form-mt-${instanceNum}`,
-      title: 'AI 对话工具可见性',
-      subtitle: '控制哪些 MCP 工具注入 AI 对话上下文；已移除 5 个与 sm_apply_ops 重复的旧版命令',
-      innerHtml: `
-        ${envOverride ? `<div class="sm-inline-alert is-warn">当前环境变量 <code>SKILL_MANAGER_MODEL_TOOLS=${esc(envOverride)}</code> 正在覆盖已保存设置。移除该环境变量后，此处保存的值才会生效。</div>` : ''}
-        <div class="sm-legacy-list" data-region="model-tools-options">
-          ${opts
-            .map(
-              (o) => `<label class="sm-legacy-row${selected === o.value ? ' is-checked' : ''}" data-mt-row="${o.value}">
-                <input type="radio" name="model-tools-vis" value="${o.value}" ${selected === o.value ? 'checked' : ''} data-fid="mt-opt:${o.value}" />
-                <span class="sm-legacy-main">
-                  <span class="sm-legacy-name">${esc(o.title)}</span>
-                  <span class="sm-legacy-sub">${esc(o.desc)}</span>
-                </span>
-              </label>`,
-            )
-            .join('')}
-        </div>
-        <div class="sm-hint-text">保存后服务端会立即推送 <code>notifications/tools/list_changed</code>；若宿主缓存了工具清单，请在新对话或重载 MCP 后生效。</div>
-      `,
-      submitText: '保存可见性',
-    });
-  },
-  'update-plugin'(entry) {
-    return modalShell(entry, {
-      title: '检查与更新插件',
-      subtitle: '仅在你手动点击时通过本机 Git 连接远程仓库，后台零联网',
-      wide: true,
-      bodyHtml: `
-        <div data-region="update-body"></div>
-        <div class="sm-inline-alert is-danger" data-region="modal-error" hidden></div>
-      `,
-      footHtml: `
-        <span class="sm-hint-text sm-grow" data-update-foot-hint>更新完成后需重启 Antigravity 或重载插件生效</span>
-        <button type="button" class="sm-btn sm" data-action="check-update" data-fid="upd-recheck">重新检查</button>
-        <button type="button" class="sm-btn primary sm" data-action="close-overlay" data-fid="upd-close">关闭</button>
-      `,
     });
   },
 };
