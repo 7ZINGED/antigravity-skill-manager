@@ -1,0 +1,231 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  collectBypassEntries,
+  getBudgetToneClass,
+  getBudgetWarnPercent,
+  getDefaultProjectGitExclude,
+  getSettingsAttentionCount,
+  normalizeStateData,
+  syncSettingsDraft,
+} from '../src/ui/state.mjs';
+import { renderHeader } from '../src/ui/views/header.mjs';
+import { renderAlerts } from '../src/ui/views/alerts.mjs';
+import { renderSettingsView } from '../src/ui/views/settings.mjs';
+
+function makeRegionEl() {
+  let html = '';
+  const el = {
+    style: {},
+    dataset: {},
+    childNodes: [],
+    contains: () => false,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+  };
+  Object.defineProperty(el, 'innerHTML', {
+    get: () => html,
+    set: (v) => {
+      html = String(v);
+      el.childNodes = html ? [{}] : [];
+    },
+  });
+  return el;
+}
+
+function makeSettingsRoot() {
+  const regions = {
+    'settings-nav': makeRegionEl(),
+    'settings-mobile-nav': makeRegionEl(),
+    'settings-content': makeRegionEl(),
+  };
+  const layout = {
+    querySelector: (sel) => {
+      const m = sel.match(/^\[data-region="([^"]+)"\]$/);
+      return m ? regions[m[1]] || null : null;
+    },
+  };
+  let rootHtml = '';
+  let mounted = false;
+  const root = {
+    childNodes: [],
+    contains: () => false,
+    querySelector: (sel) => (mounted && sel === ':scope > .sm-settings-layout[data-view="settings"]' ? layout : null),
+  };
+  Object.defineProperty(root, 'innerHTML', {
+    get: () => rootHtml,
+    set: (v) => {
+      rootHtml = String(v);
+      mounted = rootHtml.includes('data-view="settings"');
+      root.childNodes = rootHtml ? [{}] : [];
+    },
+  });
+  return { root, regions };
+}
+
+function withMockDocument(fn) {
+  const prevDoc = globalThis.document;
+  globalThis.document = { activeElement: null };
+  try {
+    return fn();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+}
+
+describe('UI settings state helpers and views', () => {
+  it('computes budget tone, defaults, bypass dedupe, attention count, and draft sync', () => {
+    assert.equal(getBudgetWarnPercent({ budgetWarnPercent: 40 }), 80);
+    assert.equal(getBudgetWarnPercent({ budgetWarnPercent: 75 }), 75);
+    assert.equal(getBudgetToneClass(740, 1000, 75), '');
+    assert.equal(getBudgetToneClass(750, 1000, 75), 'is-warn');
+    assert.equal(getBudgetToneClass(1001, 1000, 75), 'is-danger');
+    assert.equal(getDefaultProjectGitExclude({}), true);
+    assert.equal(getDefaultProjectGitExclude({ defaultProjectGitExclude: false }), false);
+
+    const data = normalizeStateData({
+      tokenBudget: 15000,
+      budgetWarnPercent: 70,
+      defaultProjectGitExclude: false,
+      modelToolVisibility: 'readonly',
+      legacySkills: [{ name: 'dup1', kind: 'duplicate' }],
+      trashItems: [{ id: 'tr1', originalName: 'old' }],
+      sourceStatus: { bypassEntries: [{ scope: 'global', entryPath: '~/.cc-switch/skills', targetPath: '/g/skills.json' }] },
+      projects: [{ path: '/p1', external: { bypassEntries: ['~/.cc-switch/skills', '/other/path'] } }],
+    });
+    assert.equal(collectBypassEntries(data).length, 2);
+    assert.equal(getSettingsAttentionCount(data), 4);
+
+    const draft = { tokenBudget: '1', budgetWarnPercent: '99', modelToolVisibility: 'all', dirtyBudget: true, dirtyModelTools: false };
+    syncSettingsDraft(draft, data);
+    assert.equal(draft.tokenBudget, '1');
+    assert.equal(draft.modelToolVisibility, 'readonly');
+    syncSettingsDraft(draft, data, true);
+    assert.equal(draft.tokenBudget, '15000');
+    assert.equal(draft.budgetWarnPercent, '70');
+  });
+
+  it('renders slimmed header and collapsed alerts banner cleanly', () => {
+    const baseData = normalizeStateData({
+      mode: 'ready',
+      revision: 2,
+      tokenBudget: 1000,
+      budgetWarnPercent: 70,
+      sourceStatus: { exists: true, totalSkills: 10, globalEnabledCount: 3, globalEnabledTokens: 720, ungroupedCount: 2, bypassEntries: [{ scope: 'global', entryPath: '/s', targetPath: '/g' }] },
+      legacySkills: [{ name: 'dup', kind: 'duplicate' }],
+      trashItems: [{ id: 't1', originalName: 'loc' }],
+      paths: { sourceSkillsDir: '/src', sourceConfigPath: '~/.cc-switch/skills' },
+      undoHistory: [{ token: 'a1', label: 'op1', baseRevision: 1, resultingRevision: 2, createdAt: '2027-01-01T00:00:00.000Z', expiresAt: '2027-01-02T00:00:00.000Z', affectedProjectsCount: 0 }],
+    });
+
+    const hdrManage = makeRegionEl();
+    const hdrSettings = makeRegionEl();
+    const alertManage = makeRegionEl();
+    const alertSettings = makeRegionEl();
+    withMockDocument(() => {
+      renderHeader(hdrManage, { data: baseData, ui: { view: 'manage', refreshing: false }, readonly: false });
+      renderHeader(hdrSettings, { data: baseData, ui: { view: 'settings', refreshing: false }, readonly: false });
+      renderAlerts(alertManage, { data: baseData, ui: { view: 'manage' } });
+      renderAlerts(alertSettings, { data: baseData, ui: { view: 'settings' } });
+    });
+
+    assert.match(hdrManage.innerHTML, /data-action="open-settings"/);
+    assert.match(hdrManage.innerHTML, /is-warn/);
+    assert.match(hdrManage.innerHTML, /设置<span class="sm-tab-badge">3<\/span>/);
+    for (const removed of ['open-model-tools', 'open-update', 'open-undo-history', '总库']) {
+      assert.equal(hdrManage.innerHTML.includes(removed), false, `header must omit ${removed}`);
+    }
+    assert.match(hdrSettings.innerHTML, /data-action="close-settings"/);
+    assert.match(hdrSettings.innerHTML, /返回管理/);
+
+    assert.match(alertManage.innerHTML, /待维护事项/);
+    assert.match(alertManage.innerHTML, /data-action="open-settings"/);
+    assert.equal(alertManage.innerHTML.includes('open-cleanup'), false);
+    assert.equal(alertSettings.innerHTML, '');
+  });
+
+  it('renders all 5 settings sections and disables writes in readonly-recovery without auto-checking updates', () => {
+    const baseData = normalizeStateData({
+      mode: 'readonly-recovery',
+      revision: 0,
+      recovery: { reason: 'corrupt json', backupPath: '/data/state.corrupt.bak', originalPath: '/data/state.json' },
+      tokenBudget: 15000,
+      budgetWarnPercent: 75,
+      defaultProjectGitExclude: false,
+      modelToolVisibility: 'readonly',
+      effectiveModelToolVisibility: 'all',
+      modelToolVisibilityEnvOverride: 'all',
+      envOverrides: { sourceDir: '/custom/skills', modelTools: 'all', homeDir: null, geminiConfigDir: null, appHtml: null },
+      paths: {
+        sourceSkillsDir: '/custom/skills',
+        sourceConfigPath: '/custom/skills',
+        geminiConfigDir: '/g',
+        legacySkillsDir: '/g/skills',
+        layersDir: '/g/skill-layers',
+        globalSkillsJsonPath: '/g/skills.json',
+        dataDir: '/data',
+        statePath: '/data/state.json',
+        undoDir: '/data/undo',
+        trashDir: '/data/trash',
+      },
+      sourceStatus: {
+        exists: true,
+        totalSkills: 5,
+        invalidCount: 1,
+        missingRefCount: 2,
+        externalGlobalInherits: 1,
+        externalGlobalEntries: 0,
+        bypassEntries: [{ scope: 'global', entryPath: '/custom/skills', targetPath: '/g/skills.json' }],
+      },
+      legacySkills: [{ name: 'dup', kind: 'duplicate' }],
+      trashItems: [{ id: 'tr1', originalName: 'old' }],
+      undoHistory: [{ token: 'u1', label: '更新预算', baseRevision: 1, resultingRevision: 2, createdAt: '2027-01-01T00:00:00.000Z', expiresAt: '2027-01-02T00:00:00.000Z', affectedProjectsCount: 1 }],
+    });
+
+    const makeCtx = (section) => ({
+      data: baseData,
+      readonly: true,
+      isPending: () => false,
+      pendingValue: (_k, fallback) => fallback,
+      ui: {
+        view: 'settings',
+        settingsSection: section,
+        settingsDraft: { tokenBudget: '15000', budgetWarnPercent: '75', modelToolVisibility: 'readonly' },
+        settingsBusy: {},
+        settingsErrors: {},
+        settingsUpdate: { checking: false, updating: false, info: null, applied: null, error: '' },
+      },
+    });
+
+    const { root, regions } = makeSettingsRoot();
+    withMockDocument(() => {
+      renderSettingsView(root, makeCtx('general'));
+      assert.match(regions['settings-content'].innerHTML, /SKILL_MANAGER_MODEL_TOOLS=all/);
+      assert.match(regions['settings-content'].innerHTML, /state\.tokenBudget/);
+      assert.match(regions['settings-content'].innerHTML, /data-fid="settings-budget-save" disabled/);
+      assert.match(regions['settings-content'].innerHTML, /data-fid="settings-mt-save" disabled/);
+
+      renderSettingsView(root, makeCtx('projects'));
+      assert.match(regions['settings-content'].innerHTML, /toggle-default-project-git-exclude/);
+      assert.match(regions['settings-content'].innerHTML, /绝不修改项目/);
+
+      renderSettingsView(root, makeCtx('maintenance'));
+      assert.match(regions['settings-content'].innerHTML, /data-action="open-cleanup"/);
+      assert.match(regions['settings-content'].innerHTML, /data-action="undo-snapshot"/);
+      assert.match(regions['settings-content'].innerHTML, /更新预算/);
+
+      renderSettingsView(root, makeCtx('diagnostics'));
+      assert.match(regions['settings-content'].innerHTML, /\/data\/state\.corrupt\.bak/);
+      assert.match(regions['settings-content'].innerHTML, /\/data\/undo/);
+      assert.match(regions['settings-content'].innerHTML, /SKILL_MANAGER_SOURCE_DIR/);
+      assert.match(regions['settings-content'].innerHTML, /\/custom\/skills/);
+      assert.match(regions['settings-content'].innerHTML, /全局直连/);
+
+      renderSettingsView(root, makeCtx('about'));
+      assert.match(regions['settings-content'].innerHTML, /打开设置页不会自动联网/);
+      assert.match(regions['settings-content'].innerHTML, /data-action="settings-check-update"/);
+      assert.match(regions['settings-content'].innerHTML, /disabled/);
+    });
+  });
+});
