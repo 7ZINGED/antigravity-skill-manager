@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const ARTIFACTS = ['dist/app.html', 'dist/server.mjs', 'assets/logo.svg'];
+export const ARTIFACTS = ['dist/app.html', 'dist/server.mjs', 'dist/uninstall.mjs', 'assets/logo.svg'];
 const TRIGGER_FILES = new Set(['package.json', 'package-lock.json', 'assets/logo.svg']);
 
 function hashFile(absPath) {

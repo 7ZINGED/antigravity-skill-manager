@@ -497,9 +497,11 @@ export function createConfigCompiler({
 
   return {
     canonicalConfigKey,
+    expandConfigPathToAbs,
     isManagedLayerPath,
     projectLayersDir,
     collectExpectedLayerPaths,
+    mergePreservedSkillsJson,
     readExistingObjectStrict,
     compileGlobal,
     compileProject,

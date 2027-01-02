@@ -17,6 +17,8 @@ import {
 import { renderHeader } from '../src/ui/views/header.mjs';
 import { renderAlerts } from '../src/ui/views/alerts.mjs';
 import { renderSettingsView } from '../src/ui/views/settings.mjs';
+import { renderSettingsAboutSection } from '../src/ui/views/settings-about.mjs';
+import { renderModalShell } from '../src/ui/views/overlay-modals.mjs';
 import { createSettingsActions } from '../src/ui/controllers/settings-actions.mjs';
 import { bindAppEvents } from '../src/ui/controllers/events.mjs';
 
@@ -222,6 +224,7 @@ describe('UI settings state helpers and views', () => {
 
       renderSettingsView(root, makeCtx('maintenance'));
       assert.match(regions['settings-content'].innerHTML, /data-action="open-cleanup"/);
+      assert.match(regions['settings-content'].innerHTML, /data-action="open-rollback-managed"/);
       assert.match(regions['settings-content'].innerHTML, /data-action="undo-snapshot"/);
       assert.match(regions['settings-content'].innerHTML, /更新预算/);
 
@@ -353,5 +356,56 @@ describe('UI settings state helpers and views', () => {
     assert.match(settingsCss, /grid-template-columns:\s*minmax\(210px,\s*max-content\)\s*minmax\(0,\s*1fr\);/);
     assert.match(componentsCss, /\.sm-inline-alert\s*\{\s*display:\s*block;/);
     assert.match(responsiveCss, /\.sm-header-tools[\s\S]*?flex-wrap:\s*wrap;/);
+  });
+
+  it('renders release update states and rollback-managed modal states', () => {
+    const baseCtx = (upd) => ({
+      data: normalizeStateData({ mode: 'ready' }),
+      readonly: false,
+      ui: { settingsUpdate: upd },
+    });
+    const linkHtml = renderSettingsAboutSection(baseCtx({
+      info: { supported: false, installMode: 'symlink', currentVersion: '1.0.0', pluginDir: '/p', reason: '开发联接' },
+    }));
+    assert.match(linkHtml, /开发联接/);
+    assert.match(linkHtml, /不支持自动覆盖更新/);
+
+    const availHtml = renderSettingsAboutSection(baseCtx({
+      info: {
+        supported: true,
+        installMode: 'managed-copy',
+        currentVersion: '1.0.0',
+        remoteVersion: '1.1.0',
+        hasUpdate: true,
+        canApply: true,
+        releaseTag: 'v1.1.0',
+        releaseNotes: 'Fixes bug',
+        pluginDir: '/p',
+        checkedAt: '2027-01-02T00:00:00.000Z',
+      },
+    }));
+    assert.match(availHtml, /data-action="settings-apply-update"/);
+    assert.match(availHtml, /SHA-256 校验/);
+    assert.match(availHtml, /Fixes bug/);
+
+    const doneHtml = renderSettingsAboutSection(baseCtx({
+      applied: { updated: true, previousVersion: '1.0.0', currentVersion: '1.1.0', pluginDir: '/p' },
+    }));
+    assert.match(doneHtml, /v1\.0\.0 → v1\.1\.0/);
+
+    const modalHtml = renderModalShell({
+      instanceId: 'ov-1',
+      type: 'rollback-managed',
+      preview: {
+        hasChanges: true,
+        global: { willUpdateSkillsJson: true, managedInheritsCount: 1, preservedInheritsCount: 1, preservedEntriesCount: 0 },
+        totals: { projectsAffected: 1, managedSkillCopies: 3, managedLayerFiles: 2, gitExcludeBlocks: 1 },
+        projects: [{ path: '/p/demo', name: 'demo', hasManagedDir: true, managedSkillCopies: 3, willDeleteSkillsJson: true, hasGitExcludeBlock: true, preservedExternalCount: 0 }],
+        warnings: [],
+      },
+    }, { data: normalizeStateData({}), readonly: false });
+    assert.match(modalHtml, /data-action="confirm-rollback-managed"/);
+    assert.match(modalHtml, /删除 skills\.json/);
+    assert.match(modalHtml, /移除 exclude 块/);
   });
 });

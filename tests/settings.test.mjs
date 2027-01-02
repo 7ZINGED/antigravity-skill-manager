@@ -186,7 +186,7 @@ describe('store settings: budgetWarnPercent, defaultProjectGitExclude, diagnosti
 });
 
 describe('MCP stdio contract for P1 settings', () => {
-  it('exposes new settings fields, paths, and ops while keeping exact 13 sm_* tools', async () => {
+  it('exposes new settings fields, paths, and ops while keeping exact 14 sm_* tools', async () => {
     const env = makeTempEnv();
     const client = startMcpClient({
       scriptPath: serverPath,
@@ -208,7 +208,7 @@ describe('MCP stdio contract for P1 settings', () => {
       client.sendNotification('notifications/initialized', {});
 
       const listRes = await sendReq('tools/list', {});
-      assert.equal(listRes.tools.filter((t) => t.name.startsWith('sm_')).length, 13);
+      assert.equal(listRes.tools.filter((t) => t.name.startsWith('sm_')).length, 14);
 
       const res = await callTool('sm_apply_ops', {
         ops: [

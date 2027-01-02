@@ -52,6 +52,7 @@ describe('MCP stdio server', () => {
         'sm_add_project',
         'sm_remove_project',
         'sm_set_project_git_exclude',
+        'sm_rollback_managed_files',
         'sm_check_update',
         'sm_apply_update',
       ];
@@ -81,6 +82,7 @@ describe('MCP stdio server', () => {
       const forcedAppOnly = new Set([
         'sm_cleanup_legacy_skills',
         'sm_restore_legacy_trash',
+        'sm_rollback_managed_files',
         'sm_check_update',
         'sm_apply_update',
       ]);
@@ -245,6 +247,12 @@ describe('MCP stdio server', () => {
       });
       assert.equal(badVis.isError, true);
       assert.equal(badVis.structuredContent.error.code, 'VALIDATION');
+
+      const rollbackDry = await callTool('sm_rollback_managed_files', { dryRun: true });
+      assert.equal(rollbackDry.isError, undefined);
+      assert.equal(rollbackDry.structuredContent.ok, true);
+      assert.equal(rollbackDry.structuredContent.dryRun, true);
+      assert.equal(typeof rollbackDry.structuredContent.hasChanges, 'boolean');
 
       const missingProjectErr = await callTool('sm_set_project_git_exclude', {
         projectPath: path.join(env.root, 'nope'),

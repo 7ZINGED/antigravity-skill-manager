@@ -78,6 +78,23 @@ export function renderSettingsMaintenanceSection(ctx) {
         </div>
         <div class="sm-legacy-list" data-region="settings-undo-list">${undoHtml}</div>
       </div>
+
+      <div class="sm-settings-card">
+        <div class="sm-settings-card-head">
+          <div class="sm-settings-card-title">
+            <h3>卸载前一键回滚全部托管文件</h3>
+            <span class="sm-hint-text">Antigravity 插件管理页点「卸载」只会删除插件目录本身。执行前先预演确认，可无损撤回所有外部托管痕迹以实现零残留卸载。</span>
+          </div>
+          <button type="button" class="sm-btn sm danger-ghost" data-action="open-rollback-managed" data-fid="settings-open-rollback" ${ctx.readonly ? 'disabled' : ''}>预演并回滚托管文件</button>
+        </div>
+        <div class="sm-inline-alert is-accent">
+          <ul class="sm-compact-list">
+            <li>清理全局 <code>~/.gemini/config/skill-layers/</code> 托管文件并撤回全局 <code>skills.json</code> 中的受托管 <code>inherits</code>（保留用户非托管条目与 <code>team.json</code>）。</li>
+            <li>清理全部已知项目的 <code>.agents/.sm-skills/</code> 副本、受托管 <code>.agents/skills.json</code> 条目，并仅移除 <code>.git/info/exclude</code> 中自有注释块。</li>
+            <li><strong>绝不触碰 <code>~/.cc-switch/skills/</code> 源目录与项目 <code>.gitignore</code></strong>；回滚完成后可直接在插件管理页卸载，或运行 <code>uninstall.ps1</code> / <code>uninstall.sh</code>。</li>
+          </ul>
+        </div>
+      </div>
     </div>
   `;
 }
@@ -181,85 +198,6 @@ export function renderSettingsDiagnosticsSection(ctx) {
           <span class="sm-hint-text">直接写在 <code>entries</code> / <code>inherits</code> 中的源目录引用不受分组开关控制。面板原样保留非托管条目，不自动删除。</span>
         </div>
         <div data-region="settings-bypass-list">${bypassHtml}</div>
-      </div>
-    </div>
-  `;
-}
-
-export function renderSettingsAboutSection(ctx) {
-  const upd = ctx.ui.settingsUpdate || {};
-  const busy = Boolean(upd.checking || upd.updating);
-  const disWrite = ctx.readonly || busy;
-
-  let bodyHtml = '';
-  if (upd.checking) {
-    bodyHtml = '<div class="sm-empty-box">正在通过 git fetch 检查远程仓库更新…</div>';
-  } else if (upd.updating) {
-    bodyHtml = '<div class="sm-empty-box">正在拉取并应用更新，请稍候…</div>';
-  } else if (upd.applied && upd.applied.updated) {
-    const a = upd.applied;
-    bodyHtml = `
-      <div class="sm-inline-alert is-ok">
-        <strong>更新成功：${esc(a.previousShortCommit || '')} → ${esc(a.currentShortCommit || '')}（v${esc(a.currentVersion || '')}）</strong>
-        <div>更新已写入本地插件目录。请<strong>重启 Antigravity</strong> 或在 <strong>Plugins Manager</strong> 中重新加载 <code>skill-manager</code> 使服务端新版本生效。</div>
-      </div>
-      <div class="sm-path-box">${esc(a.pluginDir || '')}</div>
-    `;
-  } else if (upd.info && !upd.info.supported) {
-    bodyHtml = `
-      <div class="sm-inline-alert is-warn">
-        <strong>当前安装方式不支持自动更新</strong>
-        <div>${esc(upd.info.reason || '')}</div>
-      </div>
-      <div class="sm-path-box">v${esc(upd.info.currentVersion || '')} · ${esc(upd.info.pluginDir || '')}</div>
-    `;
-  } else if (upd.info) {
-    const info = upd.info;
-    const commits = Array.isArray(info.recentCommits) ? info.recentCommits : [];
-    const metaHtml = `
-      <div class="sm-mini-stats">
-        <div class="sm-mini-stat"><span>当前版本</span><strong>v${esc(info.currentVersion || '')} (${esc(info.currentShortCommit || '')})</strong></div>
-        <div class="sm-mini-stat"><span>远程版本</span><strong>v${esc(info.remoteVersion || '')} (${esc(info.remoteShortCommit || '')})</strong></div>
-        <div class="sm-mini-stat"><span>落后提交</span><strong>${info.behindCount || 0}</strong></div>
-        <div class="sm-mini-stat"><span>领先提交</span><strong>${info.aheadCount || 0}</strong></div>
-      </div>
-      <div class="sm-path-text" title="${esc(info.pluginDir || '')}">目录：${esc(info.pluginDir || '')} · 分支：${esc(info.branch || '')} → ${esc(info.upstream || '')} · <span class="sm-nowrap">检查于 ${esc(formatDate(info.checkedAt))}</span></div>
-    `;
-    const commitListHtml = commits.length
-      ? `<div class="sm-subsection-label">待更新提交（最近 ${commits.length} 条）</div><ul class="sm-compact-list">${commits.map((c) => `<li><code>${esc(c.sha)}</code> ${esc(c.subject)}</li>`).join('')}</ul>`
-      : '';
-    if (!info.hasUpdate && !info.diverged && info.aheadCount === 0) {
-      bodyHtml = `${metaHtml}<div class="sm-inline-alert is-ok">当前已是最新版本，无需更新。</div>`;
-    } else if (info.dirty) {
-      bodyHtml = `${metaHtml}${commitListHtml}<div class="sm-inline-alert is-warn">检测到插件目录存在未提交的本地修改，已禁止自动更新以保护本地改动。</div>`;
-    } else if (info.canFastForward) {
-      bodyHtml = `${metaHtml}${commitListHtml}<div class="sm-action-row"><button type="button" class="sm-btn primary sm" data-action="settings-apply-update" data-fid="upd-apply" ${disWrite ? 'disabled' : ''}>立即更新（fast-forward）</button></div>`;
-    } else if (info.aheadCount > 0) {
-      bodyHtml = `${metaHtml}${commitListHtml}<div class="sm-inline-alert is-warn">本地提交历史与远程不一致（可能因远程重写历史或存在本地提交）。如确认丢弃本地分支差异，可执行强制对齐：</div><div class="sm-action-row"><button type="button" class="sm-btn danger sm" data-action="settings-apply-update-reset" data-fid="upd-reset" ${disWrite ? 'disabled' : ''}>强制对齐远程（git reset --hard）</button></div>`;
-    } else {
-      bodyHtml = `${metaHtml}${commitListHtml}`;
-    }
-  } else {
-    bodyHtml = '<div class="sm-empty-box">点击右侧「检查更新」获取远程版本状态。打开设置页不会自动联网。</div>';
-  }
-
-  return `
-    <div class="sm-settings-stack" data-settings-section="about">
-      <div class="sm-settings-section-head">
-        <h2>关于与更新</h2>
-        <span class="sm-hint-text">后台零联网；仅在你显式点击时通过本机 Git 执行 <code>git fetch</code>。</span>
-      </div>
-
-      <div class="sm-settings-card">
-        <div class="sm-settings-card-head">
-          <div class="sm-settings-card-title">
-            <h3>Skill 分组管理插件</h3>
-            <span class="sm-hint-text">只读引用上游源目录，不触碰宿主 <code>config.json</code>；更新完成后需重启 Antigravity 或重载插件生效。</span>
-          </div>
-          <button type="button" class="sm-btn sm primary" data-action="settings-check-update" data-fid="settings-check-update" ${disWrite ? 'disabled' : ''}>${upd.checking ? '检查中…' : upd.info ? '重新检查' : '检查更新'}</button>
-        </div>
-        <div class="sm-inline-alert is-danger" data-region="settings-update-error" ${upd.error ? '' : 'hidden'}>${esc(upd.error || '')}</div>
-        <div data-region="settings-update-body">${bodyHtml}</div>
       </div>
     </div>
   `;

@@ -239,6 +239,10 @@ const SUMMARY_META_KEYS = [
   'targetPath',
   'externalInheritsCount',
   'externalEntriesCount',
+  'hasChanges',
+  'global',
+  'projects',
+  'totals',
   'name',
   'exists',
   'path',
@@ -466,9 +470,20 @@ registerManagedTool(
 );
 
 registerManagedTool(
+  'sm_rollback_managed_files',
+  '回滚全部托管文件',
+  '卸载前预演或无损撤回全局 skill-layers、受托管 skills.json 条目、所有项目的 .agents/.sm-skills/ 与 .git/info/exclude 注释块（强制仅面板可见）',
+  {
+    dryRun: z.boolean().optional(),
+  },
+  (args) => store.rollbackManagedFiles({ dryRun: args.dryRun !== false }),
+  'app-only'
+);
+
+registerManagedTool(
   'sm_check_update',
   '检查插件更新',
-  '仅在用户手动触发时执行 git fetch 检查远程是否有新版本（强制仅面板可见）',
+  '仅在用户手动触发时查询 GitHub Releases 检查正式版插件是否有新版本（强制仅面板可见）',
   {},
   () => updater.checkUpdate(),
   'app-only'
@@ -477,11 +492,9 @@ registerManagedTool(
 registerManagedTool(
   'sm_apply_update',
   '更新插件',
-  '将本地干净的 Git 插件目录 fast-forward 更新至远程最新版（分叉时可显式传入 forceReset，强制仅面板可见）',
-  {
-    forceReset: z.boolean().optional(),
-  },
-  (args) => updater.applyUpdate({ forceReset: Boolean(args.forceReset) }),
+  '从 GitHub Releases 下载最新发布包并经 SHA-256 校验后原子更新安装目录（强制仅面板可见）',
+  {},
+  () => updater.applyUpdate(),
   'app-only'
 );
 

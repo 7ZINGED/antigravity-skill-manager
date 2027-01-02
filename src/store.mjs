@@ -18,6 +18,7 @@ import {
 import { isGitExcluded, resolveGitExcludeFile, syncGitExclude } from './store/git-exclude.mjs';
 import { createLegacyManager } from './store/legacy-cleanup.mjs';
 import { createProjectDiscovery } from './store/project-discovery.mjs';
+import { executeManagedRollback, planManagedRollback } from './store/rollback-managed.mjs';
 import { createSkillScanner } from './store/scanner.mjs';
 import { DEFAULT_MODEL_TOOL_VISIBILITY } from './store/constants.mjs';
 import {
@@ -290,6 +291,49 @@ export function createSkillManagerStore(options = {}) {
     previewCompiledConfig: (args = {}) =>
       compiler.previewCompiledConfig(args, { loadStateReadOnlyNoInit, prepareSource: scanner.prepareSource }),
     previewSkill: (args = {}) => scanner.previewSkill(args),
+    rollbackManagedFiles({ dryRun = true } = {}) {
+      const rollbackPaths = {
+        homeDir,
+        sourceSkillsDir,
+        layersDir,
+        globalSkillsJsonPath,
+      };
+      if (dryRun !== false) {
+        const state = loadStateReadOnlyNoInit();
+        const discoveredProjects = discovery.discoverProjects(state);
+        return planManagedRollback({ state, paths: rollbackPaths, compiler, discoveredProjects });
+      }
+      const release = acquireLock();
+      try {
+        const { state } = readStateForWriteLocked();
+        const discoveredProjects = discovery.discoverProjects(state);
+        const execRes = executeManagedRollback({
+          state,
+          paths: rollbackPaths,
+          compiler,
+          discoveredProjects,
+        });
+        state.globalEnabledGroupIds = [];
+        for (const cfg of Object.values(state.projects || {})) {
+          if (!cfg || typeof cfg !== 'object') continue;
+          cfg.enabledGlobalGroupIds = [];
+          for (const eg of cfg.exclusiveGroups || []) {
+            eg.enabled = false;
+          }
+        }
+        state.managedLayerPaths = [];
+        state.revision = (Number.isInteger(state.revision) ? state.revision : 1) + 1;
+        writeJsonAtomic(statePath, state, { mode: 0o600 });
+        lastState = state;
+        return {
+          ...execRes,
+          revision: state.revision,
+          state: buildResponseFromState(state),
+        };
+      } finally {
+        release();
+      }
+    },
     ...compat,
     _internal: {
       loadOrInitState: () => {

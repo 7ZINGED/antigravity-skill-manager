@@ -3,10 +3,10 @@ import { icon } from '../icons.mjs';
 import { collectBypassEntries } from '../state.mjs';
 import { renderSettingsGeneralSection, renderSettingsProjectsSection } from './settings-general.mjs';
 import {
-  renderSettingsAboutSection,
   renderSettingsDiagnosticsSection,
   renderSettingsMaintenanceSection,
 } from './settings-ops.mjs';
+import { renderSettingsAboutSection } from './settings-about.mjs';
 
 const SECTION_ITEMS = [
   { id: 'general', label: '常规' },

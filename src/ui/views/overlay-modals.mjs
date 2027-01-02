@@ -10,6 +10,8 @@ import {
   safeId,
 } from './overlay-shells.mjs';
 
+import { renderRollbackManagedModal } from './overlay-rollback.mjs';
+
 const MODAL_SHELL_RENDERERS = {
   'group-form'(entry, ctx, instanceNum) {
     const info = groupFormInner(entry);
@@ -232,6 +234,7 @@ const MODAL_SHELL_RENDERERS = {
       footHtml: `<button type="button" class="sm-btn primary sm" data-action="close-overlay" data-fid="bypass-close">关闭</button>`,
     });
   },
+  'rollback-managed': (entry, ctx) => renderRollbackManagedModal(entry, ctx),
 };
 
 function defaultModalShell(entry) {

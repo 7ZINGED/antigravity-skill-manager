@@ -245,14 +245,14 @@ export function createSettingsActions(runtime) {
     }
   }
 
-  async function runApplyUpdate(forceReset) {
+  async function runApplyUpdate() {
     const upd = ui.settingsUpdate;
     if (isReadonly() || upd.checking || upd.updating) return false;
     upd.updating = true;
     upd.error = '';
     scheduleRender('main');
     try {
-      const res = await api.applyUpdate({ forceReset });
+      const res = await api.applyUpdate();
       upd.info = res;
       upd.applied = res;
       showToast(
@@ -271,25 +271,61 @@ export function createSettingsActions(runtime) {
     }
   }
 
-  async function applyUpdate({ forceReset = false } = {}) {
+  async function applyUpdate() {
     if (isReadonly() || ui.settingsUpdate.checking || ui.settingsUpdate.updating) return;
-    if (!forceReset) {
-      await runApplyUpdate(false);
+    await runApplyUpdate();
+  }
+
+  async function openRollbackManaged() {
+    if (isReadonly()) {
+      showToast('只读恢复模式下不能执行回滚操作', 'warning');
       return;
     }
-    overlays.push({
-      type: 'confirm',
-      title: '确认强制对齐远程分支',
-      lines: [
-        '此操作将执行 git reset --hard 并丢弃本地分支与远程之间的差异提交。',
-        '仅建议在确认本地无需要保留的提交、或远程重写了历史时使用。',
-      ],
-      detail: ui.settingsUpdate.info?.pluginDir || '',
-      confirmLabel: '强制对齐远程',
-      danger: true,
+    const entry = overlays.push({
+      type: 'rollback-managed',
+      loading: true,
       busy: false,
-      onConfirm: () => runApplyUpdate(true),
+      preview: null,
+      doneResult: null,
+      error: '',
+      _shellRev: 0,
     });
+    try {
+      const res = await api.rollbackManagedFiles({ dryRun: true });
+      if (!overlays.find((e) => e.instanceId === entry.instanceId)) return;
+      entry.preview = res || null;
+      entry.loading = false;
+      entry._shellRev = (entry._shellRev || 0) + 1;
+    } catch (err) {
+      if (!overlays.find((e) => e.instanceId === entry.instanceId)) return;
+      entry.loading = false;
+      entry.error = err?.serverMessage || err?.message || String(err);
+      entry._shellRev = (entry._shellRev || 0) + 1;
+    }
+    scheduleRender('overlay');
+  }
+
+  async function confirmRollbackManaged(entry) {
+    if (!entry || entry.busy || entry.loading || entry.doneResult || isReadonly()) return;
+    entry.busy = true;
+    entry.error = '';
+    entry._shellRev = (entry._shellRev || 0) + 1;
+    scheduleRender('overlay');
+    try {
+      const res = await api.rollbackManagedFiles({ dryRun: false });
+      if (res?.state) runtime.state.applyServerState(res.state);
+      entry.busy = false;
+      entry.doneResult = res || { ok: true, summary: {} };
+      entry._shellRev = (entry._shellRev || 0) + 1;
+      showToast('已无损回滚全部托管文件，现在可安全卸载插件', 'success', { duration: 5600 });
+      scheduleDataRender();
+    } catch (err) {
+      entry.busy = false;
+      entry.error = err?.serverMessage || err?.message || String(err);
+      entry._shellRev = (entry._shellRev || 0) + 1;
+      showToast(`回滚失败：${entry.error}`, 'error', { duration: 5600 });
+      scheduleRender('overlay');
+    }
   }
 
   return {
@@ -304,5 +340,7 @@ export function createSettingsActions(runtime) {
     handleToggleDefaultGitExclude,
     checkUpdate,
     applyUpdate,
+    openRollbackManaged,
+    confirmRollbackManaged,
   };
 }

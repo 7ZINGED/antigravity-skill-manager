@@ -424,10 +424,13 @@ export function createClickHandler(runtime, workflows, modals, settingsActions) 
         await settingsActions.checkUpdate();
         break;
       case 'settings-apply-update':
-        await settingsActions.applyUpdate({ forceReset: false });
+        await settingsActions.applyUpdate();
         break;
-      case 'settings-apply-update-reset':
-        await settingsActions.applyUpdate({ forceReset: true });
+      case 'open-rollback-managed':
+        await settingsActions.openRollbackManaged();
+        break;
+      case 'confirm-rollback-managed':
+        await settingsActions.confirmRollbackManaged(entry);
         break;
       case 'dismiss-toast':
         clearToast();

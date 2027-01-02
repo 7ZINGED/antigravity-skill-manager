@@ -23,7 +23,8 @@
 - **宿主主题联动与预览快捷操作**：自动绑定 Antigravity 宿主 6 个 CSS 主题 Token（含 AA 回退），预览栏支持「在编辑器打开」与能力门控的「附到对话」，缺失源目录时给出 `SKILL_MANAGER_SOURCE_DIR` 引导与一键重扫；支持 `/` 搜索快捷键。
 - **无损 `.git/info/exclude` 管理**：仅在自有 `# >>> skill-manager` / `# <<< skill-manager` 注释块内管理 `.agents/skills.json` 与 `.agents/.sm-skills/` 忽略规则，不修改项目 `.gitignore`，区分「待生效 / 已忽略 / 未忽略」实况。
 - **安全分级清理旧版目录**：基于 `lstat` 识别符号链接，仅对重复/临时残留直接删除（链接仅 unlink），对 `local-only` 目录移入 30 天回收站并支持面板恢复。
-- **按需检查与更新插件**：顶栏「更新」按钮仅在用户手动点击时执行本机 `git fetch` 检查远程更新（后台零联网）；工作区干净时一键 fast-forward 更新，历史分叉时支持显式确认后强制对齐远程，并提示重启/重载生效。
+- **按需检查与 Release 原子更新**：设置页「关于与更新」仅在用户手动点击时查询 GitHub Releases（后台零联网）；下载更新包后严格校验 SHA-256 并原子替换运行文件（失败自动回滚旧版），开发联接与 Git 源码仓模式下自动禁用覆写以保护本地源码。
+- **跨平台安装/卸载器与卸载前一键回滚**：仓库内置 `install.ps1` / `install.sh`（默认安装精简运行时到插件目录，支持 `--link` 开发联接）与 `uninstall.ps1` / `uninstall.sh`（安全解除联接、不误删源码）；设置页「维护与恢复」亦提供「预演并回滚托管文件」，方便直接从 Antigravity 插件页卸载时实现零残留。
 - **严格 JSON 恢复与零外网依赖**：配置文件损坏时自动备份为 `.corrupt-*.bak` 并进入 `readonly-recovery` 只读保护模式；界面单文件内联打包为 `dist/app.html`，无外部资源加载或网络请求，适配 MCP App 宿主严格沙箱。
 - **UI + 对话双模式调用**：既可在 Antigravity 左侧栏 / 辅助面板中通过 GUI 操作，也可按需打开 AI 工具可见性后在对话中查询、预览与批量调整分组。
 
@@ -35,19 +36,25 @@
 
 ## 安装到 Antigravity
 
-仓库已预构建 `dist/app.html` 与内联全部运行时依赖的单文件服务端 `dist/server.mjs`，普通用户克隆到 Antigravity 插件目录后**即可直接使用，无需执行 `npm ci`**（仅二次开发、运行测试或重新构建时需要安装开发依赖）：
-
-### macOS / Linux
-
-```bash
-git clone https://github.com/7ZINGED/antigravity-skill-manager.git ~/.gemini/config/plugins/skill-manager
-```
+仓库已预构建 `dist/app.html`、`dist/server.mjs` 与独立卸载脚本 `dist/uninstall.mjs`，**不需要执行 `npm ci`**。可将仓库克隆或解压 GitHub Releases ZIP 到**任意位置**，再运行统一安装器安装到 Antigravity 插件目录（仅复制精简运行时文件并写入 `.sm-install.json`）：
 
 ### Windows (PowerShell)
 
 ```powershell
-git clone https://github.com/7ZINGED/antigravity-skill-manager.git "$env:USERPROFILE\.gemini\config\plugins\skill-manager"
+git clone https://github.com/7ZINGED/antigravity-skill-manager.git
+cd antigravity-skill-manager
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
+
+### macOS / Linux
+
+```bash
+git clone https://github.com/7ZINGED/antigravity-skill-manager.git
+cd antigravity-skill-manager
+sh ./install.sh
+```
+
+> 开发者本地调试可附加 `--link` 参数创建目录联接/符号链接直连源码仓（例如 `.\install.ps1 --link`）。正式安装后即可安全移动或删除临时源码目录，面板内的「检查更新」会通过 GitHub Releases 自动更新安装目录而不影响开发仓库。
 
 安装完成后重启 Antigravity 或刷新插件/MCP 服务，在左侧栏入口打开 **Skill 分组管理** 即可使用（也可在对话中调用 `skill_manager_panel`）。
 
@@ -59,17 +66,27 @@ git clone https://github.com/7ZINGED/antigravity-skill-manager.git "$env:USERPRO
 
 ## 卸载与清理
 
-直接删除插件目录不会自动撤回已写入磁盘的编译配置与项目文件。如需彻底卸载并回滚：
+Antigravity 插件管理页的「卸载」仅删除插件目录本身。为确保零残留，提供以下两种方式：
 
-1. 卸载前，可在面板中先关闭全局分组并逐个清除/移除项目配置（会自动撤回受管理的继承条目、清空 `.agents/.sm-skills/` 并移除 `# >>> skill-manager` 注释块）。
-2. 在 Antigravity 插件管理页卸载，或删除插件目录：
-   - macOS / Linux：`~/.gemini/config/plugins/skill-manager`
-   - Windows：`%USERPROFILE%\.gemini\config\plugins\skill-manager`
-3. 按需手动清理以下可能残留的文件或目录（删除前请确认其中不包含你的非托管自定义配置）：
-   - `~/.gemini/config/skill-layers/`（虚拟分组层 JSON）
-   - `~/.gemini/config/skills.json` 中指向 `~/.gemini/config/skill-layers/` 的托管 `inherits` 条目
-   - `${PLUGIN_DATA}`（若未由宿主指定，则回退为 `~/.gemini/config/skill-manager-data/`，含 `state.json`、`meta-cache.json`、`undo/`、`trash/`）
-   - 各项目中不再需要的 `<project>/.agents/skills.json`、`<project>/.agents/.sm-skills/`，以及 `<project>/.git/info/exclude` 中 `# >>> skill-manager` 至 `# <<< skill-manager` 注释块
+### 方式一：面板内一键回滚 + 插件页卸载（推荐给桌面端用户）
+
+1. 打开 **设置 → 维护与恢复 → 卸载前一键回滚全部托管文件**，点击 **预演并回滚托管文件**。
+2. 核对预演清单后确认，插件会无损撤回全局 `skill-layers/` 托管文件、全局与项目 `skills.json` 的托管条目、全部项目 `.agents/.sm-skills/` 副本以及 `.git/info/exclude` 自有注释块（绝不触碰 `~/.cc-switch/skills/`、项目 `.gitignore` 与非托管条目）。
+3. 随后在 Antigravity 插件管理页点击卸载本插件即可实现零残留。
+
+### 方式二：统一卸载脚本（一步完成回滚 + 移除插件目录与数据）
+
+```powershell
+# Windows (PowerShell)
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\.gemini\config\plugins\skill-manager\uninstall.ps1"
+```
+
+```bash
+# macOS / Linux
+sh ~/.gemini/config/plugins/skill-manager/uninstall.sh
+```
+
+附加 `--keep-data` 可保留插件数据目录；附加 `--dry-run` 仅预演不写入。若插件目录为 `--link` 开发联接，卸载脚本**仅解除联接本身，绝不会删除源码仓库**。
 
 ## 本地开发与验证
 
@@ -91,7 +108,7 @@ npm run bench        # 量化冷启动与重开耗时（可加 --real 只读测�
 
 ## MCP 工具一览
 
-共注册 **14 个无冗余工具**（已移除与 `sm_apply_ops` 重复的 5 个旧版分组/开关工具）。默认 `modelToolVisibility = off`，向 AI 仅暴露面板入口以节省上下文；可在顶栏「AI 工具」切换 `off`（仅面板）/ `readonly`（只读 3 个工具）/ `all`（读写 9 个工具），变更后会实时发送 `notifications/tools/list_changed`。
+共注册 **15 个无冗余工具**（含面板入口与 14 个 `sm_*` 工具）。默认 `modelToolVisibility = off`，向 AI 仅暴露面板入口以节省上下文；可在 **设置 → 常规 → AI 对话工具可见性** 切换 `off`（仅面板）/ `readonly`（只读 3 个工具）/ `all`（读写 9 个工具），变更后会实时发送 `notifications/tools/list_changed`。
 
 | 工具名 | 档位 / 默认可见性 | 说明 |
 | --- | --- | --- |
@@ -106,7 +123,8 @@ npm run bench        # 量化冷启动与重开耗时（可加 --real 只读测�
 | `sm_set_project_git_exclude` | `write`（默认仅 `app`） | 设置是否自动维护 `.git/info/exclude` 自有注释块 |
 | `sm_cleanup_legacy_skills` | 强制仅 `app` | 分级清理 `~/.gemini/config/skills/` 中的旧版残留目录 |
 | `sm_restore_legacy_trash` | 强制仅 `app` | 从 30 天回收站恢复 `local-only` 旧版 Skill 目录 |
-| `sm_check_update` / `sm_apply_update` | 强制仅 `app` | 仅在用户点击「更新」时通过本机 Git 检查与更新插件目录 |
+| `sm_rollback_managed_files` | 强制仅 `app` | 卸载前预演或无损撤回全局与所有项目的托管文件及 Git 排除块 |
+| `sm_check_update` / `sm_apply_update` | 强制仅 `app` | 仅在用户点击「检查更新」时查询 GitHub Releases 并经 SHA-256 校验后原子更新 |
 
 ## 目录结构
 
@@ -146,7 +164,7 @@ npm run bench        # 量化冷启动与重开耗时（可加 --real 只读测�
 
 ## 隐私与安全说明
 
-- **无遥测与无后台联网**：插件在启动与日常使用时绝不发起任何外部网络请求，也不收集或上传任何本地配置；仅在用户主动点击顶栏「更新」检查/应用更新时，调用本机 `git fetch` / `merge --ff-only`（或显式确认后的 `reset --hard`）访问配置的 Git 远程仓库。
+- **无遥测与无后台联网**：插件在启动与日常使用时绝不发起任何外部网络请求，也不收集或上传任何本地配置；仅在用户主动点击 **设置 → 关于与更新 → 检查更新 / 立即更新** 时，请求 GitHub Releases API 并经 SHA-256 校验后原子替换安装目录运行文件。
 - **源目录只读**：始终不会修改、移动或删除 `~/.cc-switch/skills/` 中的任何文件；项目级副本仅单向同步到工作区 `.agents/.sm-skills/`。
 - **不触碰宿主主配置**：不读取也不修改 Antigravity 的 `config.json`。
 - **预设示例脱敏**：`src/presets.mjs` 提供 9 个常见领域分组模板、精简后的公开示例 Skill 名称与关键词自动归类规则；首次初始化仅纳入本机磁盘实际存在的 Skill，用户可随时编辑或删除任何预设分组。

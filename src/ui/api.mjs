@@ -190,11 +190,18 @@ export function createApi(app) {
         '更新 Git 排除偏好失败',
       );
     },
+    rollbackManagedFiles({ dryRun = true } = {}) {
+      return callTool(
+        'sm_rollback_managed_files',
+        { dryRun: dryRun !== false },
+        dryRun !== false ? '预演回滚计划失败' : '回滚托管文件失败',
+      );
+    },
     checkUpdate() {
       return callTool('sm_check_update', {}, '检查更新失败');
     },
-    applyUpdate({ forceReset = false } = {}) {
-      return callTool('sm_apply_update', { forceReset: Boolean(forceReset) }, '更新插件失败');
+    applyUpdate() {
+      return callTool('sm_apply_update', {}, '更新插件失败');
     },
     async openFileInHost(fsPath) {
       const uri = fsPathToFileUri(fsPath);
